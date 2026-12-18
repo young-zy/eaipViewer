@@ -1,61 +1,12 @@
-import { createRouter, createWebHashHistory } from 'vue-router';
-import Layout from "@/layout/index.vue";
-import MainFrame from "@/components/MainFrame.vue";
-
-const routes = [
-	{
-		path: '/',
-		component: Layout,
-		redirect: to => {
-			// the function receives the target route as the argument
-			// we return a redirect path/location here.
-			return { path: '/AMDT' }
-		},
-		children: [
-			{
-				name: 'AIP',
-				path: 'AIP/:id?',
-				component: MainFrame,
-				type: 'tree'
-			},
-			{
-				name: 'AMDT',
-				path: 'AMDT/:id?',
-				component: MainFrame,
-				type: 'tree'
-			},
-			{
-				name: 'SUPs',
-				path: 'SUPs/:id?',
-				component: MainFrame,
-				type: 'table'
-			},
-			{
-				name: 'AICs',
-				path: 'AICs/:id?',
-				component: MainFrame,
-				type: 'table'
-			},
-			{
-				name: 'NOTAM',
-				path: 'NOTAM/:id?',
-				component: MainFrame,
-				type: 'list'
-			},
-		]
-	},
-	{
-		path: '/:pathMatch(.*)*',
-		name: 'NotFound',
-		redirect: to => {
-			// the function receives the target route as the argument
-			// we return a redirect path/location here.
-			return { path: '/AMDT' }
-		},
-	}
-]
+import { createRouter, createWebHashHistory } from 'vue-router'
+import App from '@/App.vue'
+import { sections } from '@/store/catalog.js'
 
 export const router = createRouter({
-	history: createWebHashHistory(),
-	routes,
+  history: createWebHashHistory(),
+  routes: [
+    { path: '/', redirect: '/AMDT' },
+    ...Object.keys(sections).map(name => ({ name, path: `/${name}/:id?`, component: App })),
+    { path: '/:pathMatch(.*)*', name: 'NotFound', redirect: '/AMDT' },
+  ],
 })

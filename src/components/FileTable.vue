@@ -1,46 +1,31 @@
 <script setup>
-	import {ref, watch, computed} from "vue"
+	import { sections, useCatalog } from "@/store/catalog.js"
+	import {computed} from "vue"
 	import { useRoute, useRouter } from "vue-router";
-	import { useContentStore, useSettingsStore } from "@/store/index.js";
+	import { useSettingsStore } from "@/store/index.js";
 	import { uiText } from '@/util/uiText.js'
 
 	const route = useRoute()
 
 	const router = useRouter()
 
-	const data = ref([])
+	const catalog = useCatalog()
+	const data = computed(() => catalog.data[route.name]?.rows ?? [])
 
 	const settingsStore = useSettingsStore()
 	const text = computed(() => uiText[settingsStore.currentLanguage])
 
-	const rowKey = ref('')
-
-	const loading = ref(false)
-
-	const contentStore = useContentStore()
-
-	const active = ref(null)
-
-	const selectChange = (key, opts) => {
-		checkAndSetContent(opts.currentRowData, opts.currentRowKey)
-	}
-
-	const checkAndSetContent = (node, key) => {
-		if (node) {
-			let contentPath, contentEnPath, type;
-			contentPath = node.Document
-			contentEnPath = node.Document
-			type = 'pdf'
-			contentStore.setContent(contentPath, contentEnPath, type, node.SeriesName || node.Serial || node.Subject || '')
-			router.push({ name: route.name, params: {id: key} })
-		}
+	const rowKey = computed(() => sections[route.name]?.key)
+	const active = computed(() => {
+		const row = catalog.data[route.name]?.index.get(route.params.id)
+		return row ? [row[rowKey.value]] : []
+	})
+	const selectChange = (_, { currentRowKey }) => {
+		router.push({ name: route.name, params: { id: currentRowKey } })
 	}
 
 	const config = {
 		NOTAM: {
-			url: import.meta.env.VITE_DATA_BASE_URL + '/Data/JsonPath/NOTAM.JSON',
-			varName: 'notamTreeData',
-			rowKey: 'SeriesName',
 			columns: [
 				{
 					colKey: 'SeriesName',
@@ -53,9 +38,6 @@
 			]
 		},
 		AICs: {
-			url: import.meta.env.VITE_DATA_BASE_URL+'/Data/JsonPath/AIC.JSON',
-			varName: 'aicTreeData',
-			rowKey: 'Id',
 			columns: [
 				{
 					colKey: 'Serial',
@@ -73,9 +55,6 @@
 			]
 		},
 		SUPs: {
-			url: import.meta.env.VITE_DATA_BASE_URL+'/Data/JsonPath/SUP.JSON',
-			varName: 'supTreeData',
-			rowKey: 'Id',
 			columns: [
 				{
 					colKey: 'Serial',
@@ -98,35 +77,6 @@
 		title: text.value[titleKey],
 	})))
 
-	const loadData = async (url, varName) => {
-		loading.value = true;
-		const resp = await fetch(url)
-		if (resp.status === 200) {
-			data.value = await resp.json();
-			loading.value = false;
-		}
-	}
-
-	watch([() => route.name, () => route.params.id],async  (newVal, oldVal) => {
-		const conf = config[newVal[0]]
-		if (newVal[0] !== oldVal[0]) {
-			if (conf) {
-				await loadData(conf.url, conf.varName);
-				rowKey.value = conf.rowKey;
-			}
-		}
-		if (newVal[1]) {
-			active.value = [newVal[1]];
-			// get active node from data
-			let node;
-			data.value.forEach((item) => {
-				if (item[conf.rowKey].toString() === newVal[1]) {
-					node = item;
-				}
-			})
-			checkAndSetContent(node, newVal[1])
-		}
-	}, {immediate: true})
 </script>
 
 <template>

@@ -1,5 +1,8 @@
 export const uiText = {
   cn: {
+    choose: '请选择文件', catalog: '打开文件目录', search: '搜索文件名或编号',
+    retry: '重试', failed: '加载失败', missing: '未找到文件', more: '更多',
+    fit: '适宽', theme: '切换主题', empty: '暂无文件',
     loading: '加载中...',
     selectFile: '请在左侧选择文件',
     autoScale: '自动缩放',
@@ -20,6 +23,9 @@ export const uiText = {
     to: '至',
   },
   en: {
+    choose: 'Select a file', catalog: 'Open catalog', search: 'Search by name or number',
+    retry: 'Retry', failed: 'Loading failed', missing: 'File not found', more: 'More',
+    fit: 'Fit', theme: 'Switch theme', empty: 'No files',
     loading: 'Loading...',
     selectFile: 'Select a file from the left sidebar',
     autoScale: 'Fit to width',

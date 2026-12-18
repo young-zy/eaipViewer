@@ -1,13 +1,10 @@
 <script setup>
 	import { useContentStore, useLayoutStore, useSettingsStore } from "@/store/index.js";
 	import { uiText } from '@/util/uiText.js'
-	import {watch, ref,computed, onMounted, onBeforeUnmount} from "vue"
+	import { watch, ref, computed } from 'vue'
 
-	import VuePdfEmbed from 'vue-pdf-embed'
-
-	import 'vue-pdf-embed/dist/styles/annotationLayer.css'
-	import 'vue-pdf-embed/dist/styles/textLayer.css'
-
+	const props = defineProps({ mobile: Boolean })
+	const failed = ref(false)
 	const contentStore = useContentStore()
 
 	const layoutStore = useLayoutStore()
@@ -16,36 +13,18 @@
 
 	const iframeDom = ref(null)
 
-	const pdfEmbed = ref(null)
-	const mainFrame = ref(null)
 	const pdfScrollArea = ref(null)
-	let resizeObserver
-	const availableWidth = ref(0)
-	const pageWidth = ref(0)
-	const currentScale = ref(0)
-	let fitNewDocument = false
-	const width = computed(() => pageWidth.value * currentScale.value)
-	const fitPage = () => {
-		if (fitNewDocument && pageWidth.value && availableWidth.value) {
-			currentScale.value = availableWidth.value / pageWidth.value
-			fitNewDocument = false
-		}
-	}
-	const autoScale = () => {
-		if (pageWidth.value && pdfScrollArea.value?.clientWidth) {
-			currentScale.value = pdfScrollArea.value.clientWidth / pageWidth.value
-		}
-	}
+	const currentScale = ref(1)
+	let reader
+	const autoScale = () => reader?.fit()
 	const downloadPdf = async () => {
-		if (!pdfSource.value) return
+		if (!reader) return
 		const originalName = decodeURIComponent(new URL(pdfSource.value, location.href).pathname.split('/').pop()) || 'document.pdf'
 		const fileName = (contentStore.currentFileName || originalName).trim().replace(/[\\/:*?"<>|]/g, '_') || originalName
 		const dataVersion = window.Customers?.[0]?.DataVersion?.trim().replace(/[\\/:*?"<>|]/g, '_')
 		const downloadName = dataVersion ? `${dataVersion}_${fileName}` : fileName
 		try {
-			const response = await fetch(pdfSource.value)
-			if (!response.ok) throw new Error(`PDF download failed: ${response.status}`)
-			const blobUrl = URL.createObjectURL(await response.blob())
+			const blobUrl = URL.createObjectURL(await reader.download())
 			const link = document.createElement('a')
 			link.href = blobUrl
 			link.download = /\.pdf$/i.test(downloadName) ? downloadName : `${downloadName}.pdf`
@@ -58,45 +37,61 @@
 			window.alert(text.value.downloadFailed)
 		}
 	}
-	onMounted(() => {
-		resizeObserver = new ResizeObserver(([entry]) => {
-			availableWidth.value = Math.max(0, entry.contentRect.width - 10)
-			fitPage()
+	const pdfSource = computed(() => contentStore.currentType === 'pdf'
+		? import.meta.env.VITE_DATA_BASE_URL + contentStore.currentFilePath : '')
+	const iframeLoading = ref(false)
+	const pdfLoading = ref(false)
+	const load = () => {
+		failed.value = false
+		pdfLoading.value = !!pdfSource.value
+		iframeLoading.value = contentStore.currentType === 'html'
+		iframeURL.value = iframeLoading.value ? import.meta.env.VITE_DATA_BASE_URL + contentStore.currentFilePath : ''
+	}
+	watch(() => contentStore.currentFilePath, load, { immediate: true })
+
+	watch([pdfScrollArea, pdfSource], async ([container, url], _, onCleanup) => {
+		if (!container || !url) return
+		const controller = new AbortController()
+		const { signal } = controller
+		onCleanup(() => {
+			controller.abort()
+			reader = null
 		})
-		if (mainFrame.value) resizeObserver.observe(mainFrame.value)
-	})
-	onBeforeUnmount(() => resizeObserver?.disconnect())
-
-	const pdfSource = ref(null)
-
-	watch(() => contentStore.currentFilePath, (newValue) => {
-		if (newValue) {
-			if (contentStore.currentType === 'pdf') {
-				fitNewDocument = true
-				pageWidth.value = 0
-				pdfSource.value = import.meta.env.VITE_DATA_BASE_URL + newValue
-				pdfLoading.value = true;
-			} else if (contentStore.currentType === 'html') {
-				iframeLoading.value = true;
-				iframeURL.value = import.meta.env.VITE_DATA_BASE_URL + newValue;
-			}
+		const onError = error => {
+			if (signal.aborted) return
+			console.error(error)
+			failed.value = true
+			pdfLoading.value = false
 		}
-	})
+		try {
+			const { openPdf } = await import('@/util/pdfViewer.js')
+			if (signal.aborted) return
+			reader = openPdf({
+				container, url, mobile: props.mobile, signal, onError,
+				onScale: scale => { currentScale.value = scale },
+				onReady: () => { pdfLoading.value = false },
+			})
+		} catch (error) {
+			onError(error)
+		}
+	}, { flush: 'post' })
 
 	const settingsStore = useSettingsStore()
 	const text = computed(() => uiText[settingsStore.currentLanguage])
-
-	const iframeLoading = ref(false)
-
-	const pdfLoading = ref(false)
-
 
 	const styleIframeScrollbar = () => {
 		try {
 			const doc = iframeDom.value?.contentDocument
 			if (!doc?.head) return
+			if (props.mobile && !doc.querySelector('meta[name="viewport"]')) {
+				const viewport = doc.createElement('meta')
+				viewport.name = 'viewport'
+				viewport.content = 'width=device-width, initial-scale=1'
+				doc.head.appendChild(viewport)
+			}
 			const style = doc.createElement('style')
 			style.textContent = `
+				${props.mobile ? "html { overflow: auto; } body { overflow-wrap: anywhere; } img { max-width: 100%; height: auto; }" : ""}
 				:root { color-scheme: light; --scrollbar-thumb: #b8c1cc; --scrollbar-track: #f3f5f7; }
 				* { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track); }
 				*::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -117,26 +112,7 @@
 		iframeLoading.value = false;
 	}
 
-	const pdfLoaded = async () => {
-		const page = await pdfEmbed.value.doc.getPage(1)
-		pageWidth.value = page.getViewport({scale: 1}).width;
-		fitPage()
-		pdfLoading.value = false;
-	}
-
-	const loading = computed(() => {
-		if (contentStore.currentType === 'html') {
-			if (iframeDom.value) {
-				return iframeLoading.value;
-			} else {
-				return true;
-			}
-		} else if (contentStore.currentType ==='pdf') {
-			return pdfLoading.value;
-		} else {
-			return false;
-		}
-	})
+	const loading = computed(() => iframeLoading.value || pdfLoading.value)
 
 	let lastZoomTime = 0
 	let lastZoomDirection = 0
@@ -146,7 +122,7 @@
 		zoomStreak = direction === lastZoomDirection && now - lastZoomTime < 450 ? zoomStreak + 1 : 0
 		lastZoomTime = now
 		lastZoomDirection = direction
-		const step = [1, 2, 5, 10, 20][Math.min(Math.floor(zoomStreak / 2), 4)]
+		const step = props.mobile ? 10 : [1, 2, 5, 10, 20][Math.min(Math.floor(zoomStreak / 2), 4)]
 		displayScale.value = Number(displayScale.value) + direction * step
 	}
 
@@ -157,45 +133,33 @@
 	})
 
 	const displayScale = computed({
-		get: () => {
-			return (currentScale.value * 100).toFixed(2);
+		get: () => Number((currentScale.value * 100).toFixed(2)),
+		set: value => {
+			if (Number(value) > 0) reader?.setScale(Number(value) / 100)
 		},
-		set: (newScale) => {
-			if (newScale < 0.01) {
-				newScale = 0.01;
-			}
-			let newWidth = pageWidth.value * newScale / 100;
-			if (newWidth > 7000) {
-				newWidth = 7000
-				newScale = newWidth * 100 / pageWidth.value;
-			}
-			currentScale.value = newScale / 100;
-		}
 	})
-
 </script>
 
 <template>
-  <t-loading
-    v-show="loading"
-    class="loading"
-    :text="text.loading"
-    size="medium"
-  />
+  <button v-if="failed" @click="load">{{ text.failed }} · {{ text.retry }}</button>
+  <slot v-else-if="loading" name="loading">
+    <t-loading class="loading" :text="text.loading" size="medium" />
+  </slot>
   <div
-    v-show="!loading"
-    ref="mainFrame"
+    v-show="!loading && !failed"
     class="main-frame"
     :class="{
+      'mobile-frame': mobile,
       'main-frame--pdf': contentStore.currentType === 'pdf',
       'main-frame--html': contentStore.currentType === 'html',
     }"
   >
     <div
-      v-show="contentStore.currentType === 'pdf'"
+      v-if="contentStore.currentType === 'pdf' && !failed"
       class="pdf-container"
     >
-      <div
+      <slot v-if="mobile" name="toolbar" :scale="displayScale" :zoom="changeScale" :fit="autoScale" :download="downloadPdf" />
+      <div v-else
         class="pdf-tool-bar"
       >
         <div class="pdf-zoom-left">
@@ -213,25 +177,19 @@
         <t-button class="pdf-zoom-in" variant="outline" @click="changeScale(1)">+</t-button>
         <t-button class="pdf-download" variant="outline" @click="downloadPdf">{{ text.downloadPdf }}</t-button>
       </div>
-      <div ref="pdfScrollArea" class="pdf-scroll-area">
-        <div class="pdf-pages">
-          <VuePdfEmbed
-            ref="pdfEmbed"
-            annotation-layer
-            text-layer
-            :width="width"
-            :source="pdfSource"
-            :style="pdfStyle"
-            @loaded="pdfLoaded"
-          />
+      <div class="pdf-viewport">
+        <div :key="pdfSource" ref="pdfScrollArea" class="pdf-scroll-area">
+          <div class="pdfViewer" :style="pdfStyle" />
         </div>
       </div>
     </div>
-    <div v-show="contentStore.currentType === 'html'" class="html-container">
+    <div v-if="contentStore.currentType === 'html'" class="html-container">
       <iframe
+        :key="iframeURL"
         ref="iframeDom"
         class="iframe"
         :src="iframeURL"
+        :title="contentStore.currentFileName"
         :style="{
           filter: settingsStore.currentTheme === 'dark' ? 'invert(0.8) contrast(0.8)':'',
           pointerEvents: layoutStore.resizing ? 'none': 'auto', // prevent iframe event on resizing
@@ -296,15 +254,16 @@
 			flex-direction: column;
 			min-width: 0;
 		}
-		.pdf-scroll-area {
+		.pdf-viewport {
 			flex: 1;
+			position: relative;
 			min-height: 0;
-			min-width: 0;
-			overflow: auto;
 		}
-		.pdf-pages {
-			width: max-content;
-			margin-inline: auto;
+		.pdf-scroll-area {
+			position: absolute;
+			inset: 0;
+			overflow: auto;
+			overflow-anchor: none;
 		}
 		.pdf-tool-bar {
 			flex: 0 0 48px;
@@ -329,5 +288,13 @@
 			margin-left: 4px;
 			margin-right: 4px;
 		}
+	}
+	.main-frame.mobile-frame {
+		.pdf-scroll-area {
+			touch-action: pan-x pan-y;
+		}
+		height: 100%;
+		max-height: 100%;
+		padding: 0;
 	}
 </style>

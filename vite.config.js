@@ -1,6 +1,7 @@
 import { fileURLToPath, URL } from 'node:url'
 
 import { defineConfig } from 'vite'
+import { viteStaticCopy } from 'vite-plugin-static-copy'
 import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
 import AutoImport from 'unplugin-auto-import/vite';
@@ -11,6 +12,25 @@ import { TDesignResolver } from "unplugin-vue-components/resolvers";
 export default defineConfig({
   base: '',
   plugins: [
+    // Both TDesign libraries use .t-* classes, including popups mounted on body.
+    {
+      name: 'tdesign-viewport-styles',
+      enforce: 'pre',
+      transform(code, id) {
+        if (!id.endsWith('.css')) return
+        const mobile = id.includes('/tdesign-mobile-vue/')
+        if (!mobile && !id.includes('/tdesign-vue-next/')) return
+        const query = mobile ? '(width < 768px)' : '(width >= 768px)'
+        return '@media ' + query + ' {\n' + code + '\n}'
+      },
+    },
+    viteStaticCopy({
+      targets: ['cmaps', 'standard_fonts', 'wasm', 'iccs', 'web/images'].map(folder => ({
+        src: 'node_modules/pdfjs-dist/' + folder,
+        dest: 'pdfjs',
+        rename: { stripBase: folder === 'web/images' ? 3 : 2 },
+      })),
+    }),
     vue(),
     vueDevTools(),
     AutoImport({

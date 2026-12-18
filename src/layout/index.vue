@@ -1,9 +1,16 @@
 <script setup>
+// 引入组件库的少量全局样式变量
+import 'tdesign-vue-next/es/style/index.css';
+
+import 'tdesign-site-components';
+import 'tdesign-site-components/lib/styles/style.css';
+import 'tdesign-site-components/lib/styles/prism-theme.less';
+import 'tdesign-site-components/lib/styles/prism-theme-dark.less';
 defineOptions({ name: "ViewerLayout" })
 import { Icon } from "tdesign-icons-vue-next";
 import { useLayoutStore, useSettingsStore } from "@/store/index.js"
 import { uiText } from '@/util/uiText.js'
-import { computed, ref, onMounted, onBeforeUnmount } from "vue"
+import { computed, onBeforeUnmount } from "vue"
 import MainFrame from "@/components/MainFrame.vue";
 import { useRoute, useRouter } from "vue-router";
 import Aside from "@/components/Aside.vue";
@@ -11,18 +18,7 @@ import Aside from "@/components/Aside.vue";
 const settingsStore = useSettingsStore()
 const text = computed(() => uiText[settingsStore.currentLanguage])
 const layoutStore = useLayoutStore()
-const customerInfo = ref(null)
-
-onMounted(() => {
-	const script = document.createElement('script')
-	script.src = `${import.meta.env.BASE_URL}Data/Customers.js`
-	script.onload = () => {
-		customerInfo.value = window.Customers?.[0] ?? null
-		script.remove()
-	}
-	script.onerror = () => script.remove()
-	document.head.appendChild(script)
-})
+defineProps({ customerInfo: { type: Object, default: null } })
 
 const router = useRouter();
 const route = useRoute();

@@ -62,6 +62,7 @@ export const useContentStore = defineStore('contentStore', () => {
 	function setContent(newPath, newEnPath, newType, newName = '', newEnName = newName) {
 		if (newPath === '') {
 			filePath.value = newPath;
+			fileEnPath.value = '';
 			fileName.value = '';
 			fileEnName.value = '';
 			contentType.value = '';

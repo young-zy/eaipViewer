@@ -1,4 +1,5 @@
 <script setup>
+defineOptions({ name: "ViewerLayout" })
 import { Icon } from "tdesign-icons-vue-next";
 import { useLayoutStore, useSettingsStore } from "@/store/index.js"
 import { uiText } from '@/util/uiText.js'

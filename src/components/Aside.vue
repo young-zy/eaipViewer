@@ -1,4 +1,5 @@
 <script setup>
+defineOptions({ name: "ViewerAside" })
 	import { useRoute } from "vue-router";
 	import FileTree from "@/components/FileTree.vue";
 	import FileTable from "@/components/FileTable.vue";

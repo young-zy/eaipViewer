@@ -1,5 +1,5 @@
 <script setup>
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Cascader as MobileCascader, Button as MobileButton } from 'tdesign-mobile-vue'
 import { useCatalog, sections, documentInfo } from '@/store/catalog.js'
@@ -14,6 +14,7 @@ const settings = useSettingsStore()
 const text = computed(() => uiText[settings.currentLanguage])
 const names = Object.keys(sections)
 const failed = computed(() => names.filter(name => catalog.status[name] === 'error'))
+const header = ref(null)
 // Reloading options in an open TDesign 1.17 Cascader with a value triggers
 // a synthetic leaf selection. Recreate it when a section finishes loading.
 const catalogKey = computed(() => names.map(name => catalog.status[name]).join('-'))
@@ -22,6 +23,50 @@ const selected = computed(() => catalog.data[route.name]?.index.has(route.params
 watch(visible, open => {
   if (open) names.forEach(name => catalog.load(name))
 })
+
+// TDesign creates the rows inside a teleported popup. Scroll only visible
+// labels, leaving each row's hit area, selection icon and search markup intact.
+watch([visible, header], ([open, marker], _, onCleanup) => {
+  const content = marker?.closest('.t-cascader')?.querySelector('.t-cascader__content')
+  if (!open || !content) return
+  const animations = new Map()
+  const rows = new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      animations.get(target)?.cancel()
+      animations.delete(target)
+      if (!isIntersecting) continue
+      const distance = target.scrollWidth - target.clientWidth
+      if (distance <= 0) continue
+      const duration = Math.max(3500, distance * 30 + 2000)
+      const pause = 1000 / duration
+      animations.set(target, target.animate([
+        { textIndent: '0px', offset: pause },
+        { textIndent: `-${distance}px`, offset: 1 - pause },
+        { textIndent: `-${distance}px` },
+      ], { duration, direction: 'alternate', iterations: Infinity }))
+    }
+  }, { root: content })
+
+  function reset() {
+    rows.disconnect()
+    animations.forEach(animation => animation.cancel())
+    animations.clear()
+  }
+  function refresh() {
+    reset()
+    content.querySelectorAll('.t-radio__title, .t-cascader__filter-result-item')
+      .forEach(row => rows.observe(row))
+  }
+  const changes = new MutationObserver(refresh)
+  changes.observe(content, { childList: true, subtree: true, characterData: true })
+  const resize = new ResizeObserver(refresh)
+  resize.observe(content)
+  onCleanup(() => {
+    changes.disconnect()
+    resize.disconnect()
+    reset()
+  })
+}, { flush: 'post' })
 
 // A cross-origin iframe cannot install our pinch handler. Keep the teleported
 // picker within the visible part of the page even after native browser zoom.
@@ -93,6 +138,7 @@ function choose(_, path) {
     @close="visible = false"
   >
     <template #header>
+      <span ref="header" hidden />
       <MobileButton
         v-if="failed.length"
         variant="text"
@@ -118,7 +164,12 @@ function choose(_, path) {
     --td-cascader-content-height: min(75dvh, var(--catalog-height, 100dvh) - 140px);
     padding-bottom: env(safe-area-inset-bottom);
   }
-  .t-cascader .t-radio__label, .t-cascader__filter-result-item { white-space: normal; overflow-wrap: anywhere; }
+  .t-cascader .t-radio__content { min-width: 0; }
+  .t-cascader .t-radio__title, .t-cascader__filter-result-item {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+  }
   .t-cascader .t-tabs__item {
     --label-width: calc(48vw - 32px);
     padding-inline: 16px;
@@ -136,6 +187,11 @@ function choose(_, path) {
     85%, 100% { transform: translateX(min(0px, var(--label-width) - 100%)); }
   }
   @media (prefers-reduced-motion: reduce) {
+    .t-cascader .t-radio__title, .t-cascader__filter-result-item {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-indent: 0 !important;
+    }
     .t-cascader .t-tabs__item-inner { animation: none; }
     .t-cascader .t-tabs__item .t-badge { overflow-x: auto; }
   }

@@ -1,7 +1,8 @@
 <script setup>
 	import { useContentStore, useLayoutStore, useSettingsStore } from "@/store/index.js";
 	import { uiText } from '@/util/uiText.js'
-	import { watch, ref, computed } from 'vue'
+	import { watch, ref, computed, onBeforeUnmount } from 'vue'
+	import { enableIframeZoom } from '@/util/iframeZoom.js'
 
 	const props = defineProps({ mobile: Boolean })
 	const failed = ref(false)
@@ -79,7 +80,11 @@
 	const settingsStore = useSettingsStore()
 	const text = computed(() => uiText[settingsStore.currentLanguage])
 
-	const styleIframeScrollbar = () => {
+	let disableZoom
+	onBeforeUnmount(() => disableZoom?.())
+	const prepareIframe = () => {
+		disableZoom?.()
+		disableZoom = null
 		try {
 			const doc = iframeDom.value?.contentDocument
 			if (!doc?.head) return
@@ -103,12 +108,17 @@
 			doc.getElementById('viewer-scrollbar-style')?.remove()
 			style.id = 'viewer-scrollbar-style'
 			doc.head.appendChild(style)
+			if (props.mobile && doc.body && 'scale' in doc.body.style) {
+				style.sheet?.insertRule('html { touch-action: pan-x pan-y; overflow-anchor: none; }')
+				style.sheet?.insertRule('body { transform-origin: top left; }')
+				disableZoom = enableIframeZoom(doc)
+			}
 		} catch {
 			// Cross-origin iframe documents cannot be styled from the parent page.
 		}
 	}
 	const iframeLoaded = () => {
-		styleIframeScrollbar()
+		prepareIframe()
 		iframeLoading.value = false;
 	}
 

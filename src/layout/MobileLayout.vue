@@ -27,6 +27,16 @@ const dark = computed(() => settings.currentTheme === 'dark')
 const text = computed(() => uiText[settings.currentLanguage])
 const showFiles = ref(false)
 const showMore = ref(false)
+
+// During momentum scrolling the browser can deliver touchend without a click.
+function openCatalogOnTap(event) {
+  if (event.touches.length || event.changedTouches.length !== 1) return
+  const { clientX, clientY } = event.changedTouches[0]
+  const bounds = event.currentTarget.getBoundingClientRect()
+  if (clientX < bounds.left || clientX > bounds.right || clientY < bounds.top || clientY > bounds.bottom) return
+  if (event.cancelable) event.preventDefault()
+  showFiles.value = true
+}
 </script>
 
 <template>
@@ -39,6 +49,7 @@ const showMore = ref(false)
         <template #left>
           <button
             :aria-label="text.catalog"
+            @touchend="openCatalogOnTap"
             @click="showFiles = true"
           >
             <Icon name="folder-open" />

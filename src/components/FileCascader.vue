@@ -23,6 +23,34 @@ watch(visible, open => {
   if (open) names.forEach(name => catalog.load(name))
 })
 
+// A cross-origin iframe cannot install our pinch handler. Keep the teleported
+// picker within the visible part of the page even after native browser zoom.
+watch(visible, (open, _, onCleanup) => {
+  const viewport = window.visualViewport
+  if (!open || !viewport) return
+  const style = document.documentElement.style
+  function reset() {
+    for (const key of ['left', 'bottom', 'scale', 'height']) {
+      style.removeProperty('--catalog-' + key)
+    }
+  }
+  function update() {
+    if (viewport.scale <= 1) return reset()
+    style.setProperty('--catalog-left', viewport.offsetLeft + 'px')
+    style.setProperty('--catalog-bottom', (viewport.offsetTop + viewport.height) + 'px')
+    style.setProperty('--catalog-scale', String(1 / viewport.scale))
+    style.setProperty('--catalog-height', viewport.height * viewport.scale + 'px')
+  }
+  update()
+  viewport.addEventListener('resize', update)
+  viewport.addEventListener('scroll', update)
+  onCleanup(() => {
+    viewport.removeEventListener('resize', update)
+    viewport.removeEventListener('scroll', update)
+    reset()
+  })
+})
+
 function option(name, row) {
   const id = String(row[sections[name].key])
   const value = name + ':' + id
@@ -79,8 +107,15 @@ function choose(_, path) {
 
 <style>
 @media (width < 768px), (pointer: coarse) {
+  .t-popup--bottom:has(.t-cascader) {
+    left: var(--catalog-left, 0px);
+    right: auto;
+    bottom: calc(100% - var(--catalog-bottom, 100%));
+    transform-origin: bottom left;
+    scale: var(--catalog-scale, 1);
+  }
   .t-cascader {
-    --td-cascader-content-height: min(75dvh, 100dvh - 140px);
+    --td-cascader-content-height: min(75dvh, var(--catalog-height, 100dvh) - 140px);
     padding-bottom: env(safe-area-inset-bottom);
   }
   .t-cascader .t-radio__label, .t-cascader__filter-result-item { white-space: normal; overflow-wrap: anywhere; }

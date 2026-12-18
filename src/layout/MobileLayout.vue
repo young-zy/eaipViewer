@@ -28,9 +28,17 @@ const text = computed(() => uiText[settings.currentLanguage])
 const showFiles = ref(false)
 const showMore = ref(false)
 
+// A pinch starting on the navbar must not zoom the host page or activate a button.
+let pinchingHeader = false
+function handleHeaderTouch(event) {
+  if (event.type === 'touchstart' && event.touches.length === 1) pinchingHeader = false
+  if (event.type.startsWith('gesture') || event.touches.length > 1) pinchingHeader = true
+  if (pinchingHeader && event.cancelable) event.preventDefault()
+}
+
 // During momentum scrolling the browser can deliver touchend without a click.
 function openCatalogOnTap(event) {
-  if (event.touches.length || event.changedTouches.length !== 1) return
+  if (pinchingHeader || event.touches.length || event.changedTouches.length !== 1) return
   const { clientX, clientY } = event.changedTouches[0]
   const bounds = event.currentTarget.getBoundingClientRect()
   if (clientX < bounds.left || clientX > bounds.right || clientY < bounds.top || clientY > bounds.bottom) return
@@ -42,34 +50,41 @@ function openCatalogOnTap(event) {
 <template>
   <MobileConfig :global-config="chinese ? cn : en">
     <div class="mobile">
-      <MobileNavbar
-        :fixed="false"
-        :title="content.currentFileName || 'eAIP'"
+      <header
+        @touchstart.capture="handleHeaderTouch"
+        @touchmove.capture="handleHeaderTouch"
+        @gesturestart.capture="handleHeaderTouch"
+        @gesturechange.capture="handleHeaderTouch"
       >
-        <template #left>
-          <button
-            :aria-label="text.catalog"
-            @touchend="openCatalogOnTap"
-            @click="showFiles = true"
-          >
-            <Icon name="folder-open" />
-          </button>
-        </template>
-        <template #right>
-          <button
-            :aria-label="text.theme"
-            @click="settings.setTheme(dark ? 'light' : 'dark')"
-          >
-            <Icon :name="dark ? 'sunny' : 'moon'" />
-          </button>
-          <button
-            :aria-label="text.more"
-            @click="showMore = true"
-          >
-            <Icon name="ellipsis" />
-          </button>
-        </template>
-      </MobileNavbar>
+        <MobileNavbar
+          :fixed="false"
+          :title="content.currentFileName || 'eAIP'"
+        >
+          <template #left>
+            <button
+              :aria-label="text.catalog"
+              @touchend="openCatalogOnTap"
+              @click="showFiles = true"
+            >
+              <Icon name="folder-open" />
+            </button>
+          </template>
+          <template #right>
+            <button
+              :aria-label="text.theme"
+              @click="settings.setTheme(dark ? 'light' : 'dark')"
+            >
+              <Icon :name="dark ? 'sunny' : 'moon'" />
+            </button>
+            <button
+              :aria-label="text.more"
+              @click="showMore = true"
+            >
+              <Icon name="ellipsis" />
+            </button>
+          </template>
+        </MobileNavbar>
+      </header>
       <main>
         <MobileLoading
           v-if="status === 'loading'"
@@ -182,6 +197,10 @@ function openCatalogOnTap(event) {
   background: var(--td-bg-color-container);
   color: var(--td-text-color-primary);
   font: 14px system-ui, "Microsoft YaHei", sans-serif;
+}
+header {
+  flex: none;
+  touch-action: pan-x pan-y;
 }
 main {
   flex: 1;

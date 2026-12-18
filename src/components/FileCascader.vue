@@ -35,7 +35,7 @@ watch(visible, (open, _, onCleanup) => {
     }
   }
   function update() {
-    if (viewport.scale <= 1) return reset()
+    if (viewport.scale <= 0 || viewport.scale === 1) return reset()
     style.setProperty('--catalog-left', viewport.offsetLeft + 'px')
     style.setProperty('--catalog-bottom', (viewport.offsetTop + viewport.height) + 'px')
     style.setProperty('--catalog-scale', String(1 / viewport.scale))

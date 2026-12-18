@@ -1,0 +1,214 @@
+<script setup>
+import { computed, ref, defineAsyncComponent } from 'vue'
+import { useRoute } from 'vue-router'
+import {
+  Navbar as MobileNavbar, Button as MobileButton, ConfigProvider as MobileConfig,
+  Empty as MobileEmpty, Popup as MobilePopup, Loading as MobileLoading,
+} from 'tdesign-mobile-vue'
+import 'tdesign-mobile-vue/es/style/index.css'
+import en from 'tdesign-mobile-vue/es/locale/en_US.mjs'
+import cn from 'tdesign-mobile-vue/es/locale/zh_CN.mjs'
+import { Icon } from 'tdesign-icons-vue-next'
+
+import FileCascader from '@/components/FileCascader.vue'
+import { useContentStore, useSettingsStore } from '@/store/index.js'
+import { useCatalog } from '@/store/catalog.js'
+import { uiText } from '@/util/uiText.js'
+
+const MainFrame = defineAsyncComponent(() => import('@/components/MainFrame.vue'))
+defineProps({ customerInfo: { type: Object, default: null } })
+const settings = useSettingsStore()
+const content = useContentStore()
+const route = useRoute()
+const catalog = useCatalog()
+const status = computed(() => route.params.id && catalog.status[route.name])
+const chinese = computed(() => settings.currentLanguage === 'cn')
+const dark = computed(() => settings.currentTheme === 'dark')
+const text = computed(() => uiText[settings.currentLanguage])
+const showFiles = ref(false)
+const showMore = ref(false)
+</script>
+
+<template>
+  <MobileConfig :global-config="chinese ? cn : en">
+    <div class="mobile">
+      <MobileNavbar
+        :fixed="false"
+        :title="content.currentFileName || 'eAIP'"
+      >
+        <template #left>
+          <button
+            :aria-label="text.catalog"
+            @click="showFiles = true"
+          >
+            <Icon name="folder-open" />
+          </button>
+        </template>
+        <template #right>
+          <button
+            :aria-label="text.theme"
+            @click="settings.setTheme(dark ? 'light' : 'dark')"
+          >
+            <Icon :name="dark ? 'sunny' : 'moon'" />
+          </button>
+          <button
+            :aria-label="text.more"
+            @click="showMore = true"
+          >
+            <Icon name="ellipsis" />
+          </button>
+        </template>
+      </MobileNavbar>
+      <main>
+        <MobileLoading
+          v-if="status === 'loading'"
+          :text="text.loading"
+        />
+        <MobileEmpty
+          v-else-if="content.isEmpty"
+          :description="status === 'error' ? text.failed : status ? text.missing : text.choose"
+        >
+          <template #icon>
+            <Icon
+              name="file"
+              size="60px"
+            />
+          </template>
+          <template #action>
+            <MobileButton
+              v-if="status === 'error'"
+              variant="text"
+              @click="catalog.load(route.name)"
+            >
+              {{ text.retry }}
+            </MobileButton>
+            <MobileButton
+              theme="primary"
+              @click="showFiles = true"
+            >
+              {{ text.catalog }}
+            </MobileButton>
+          </template>
+        </MobileEmpty>
+        <MainFrame
+          v-else
+          mobile
+        >
+          <template #loading>
+            <MobileLoading :text="text.loading" />
+          </template>
+          <template #toolbar="{ scale, zoom, fit, download }">
+            <div class="tools">
+              <button
+                aria-label="−"
+                @click="zoom(-1)"
+              >
+                −
+              </button>
+              <output>{{ Math.round(scale) }}%</output>
+              <button
+                aria-label="+"
+                @click="zoom(1)"
+              >
+                +
+              </button>
+              <MobileButton
+                size="small"
+                variant="text"
+                theme="primary"
+                @click="fit"
+              >
+                {{ text.fit }}
+              </MobileButton>
+              <button
+                :aria-label="text.downloadPdf"
+                @click="download"
+              >
+                <Icon name="download" />
+              </button>
+            </div>
+          </template>
+        </MainFrame>
+      </main>
+      <FileCascader v-model="showFiles" />
+      <MobilePopup
+        v-model="showMore"
+        placement="bottom"
+        rounded
+      >
+        <section class="info">
+          <MobileButton
+            block
+            variant="outline"
+            @click="settings.setLanguage(chinese ? 'en' : 'cn')"
+          >
+            {{ chinese ? 'English' : '中文' }}
+          </MobileButton>
+          <template v-if="customerInfo">
+            <strong>{{ customerInfo.DataName }} · {{ customerInfo.DataVersion }}</strong>
+            <span>{{ text.published }} · {{ customerInfo.PublishDate }}</span>
+            <span>{{ text.effective }} · {{ customerInfo.EffectiveShow }}</span>
+          </template>
+          <a
+            href="https://github.com/young-zy/eaipViewer"
+            target="_blank"
+            rel="noopener"
+          >{{ text.source }} GitHub ↗</a>
+        </section>
+      </MobilePopup>
+    </div>
+  </MobileConfig>
+</template>
+
+<style scoped>
+.mobile {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100vh;
+  height: 100dvh;
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-primary);
+  font: 14px system-ui, "Microsoft YaHei", sans-serif;
+}
+main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: 100% / 100%;
+  place-items: center;
+  background: var(--td-bg-color-page);
+}
+.mobile :deep(.t-empty__description) { color: var(--td-text-color-secondary); }
+.mobile :deep(.t-navbar__center-title) { max-width: calc(100vw - 204px); }
+button:not(.t-button) {
+  display: inline-grid;
+  place-items: center;
+  background: none;
+  border: 0;
+  color: inherit;
+  font-size: 22px;
+  width: 42px;
+  height: 44px;
+  padding: 0;
+  vertical-align: middle;
+}
+.tools {
+  order: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  padding: 4px 0 calc(4px + env(safe-area-inset-bottom));
+  background: var(--td-bg-color-container);
+  border-top: 1px solid var(--td-component-stroke);
+}
+.info {
+  display: grid;
+  gap: 16px;
+  padding: 24px 24px calc(24px + env(safe-area-inset-bottom));
+  color: var(--td-text-color-primary);
+  font: 14px system-ui, sans-serif;
+}
+.info a { color: var(--td-brand-color); }
+</style>

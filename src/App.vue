@@ -3,10 +3,11 @@ import { defineAsyncComponent, onBeforeUnmount, ref, watch, watchEffect } from '
 import { useRoute } from 'vue-router'
 import { useContentStore } from '@/store/index.js'
 import { documentInfo, useCatalog } from '@/store/catalog.js'
+import { mobileQuery } from '@/util/viewport.js'
 
 const DesktopLayout = defineAsyncComponent(() => import('@/layout/index.vue'))
 const MobileLayout = defineAsyncComponent(() => import('@/layout/MobileLayout.vue'))
-const media = window.matchMedia('(width < 768px)')
+const media = window.matchMedia(mobileQuery)
 const mobile = ref(media.matches)
 const resize = () => { mobile.value = media.matches }
 media.addEventListener('change', resize)

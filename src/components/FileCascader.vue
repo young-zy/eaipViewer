@@ -78,7 +78,7 @@ function choose(_, path) {
 </template>
 
 <style>
-@media (width < 768px) {
+@media (width < 768px), (pointer: coarse) {
   .t-cascader {
     --td-cascader-content-height: min(75dvh, 100dvh - 140px);
     padding-bottom: env(safe-area-inset-bottom);

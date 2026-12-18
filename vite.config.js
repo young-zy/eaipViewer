@@ -1,6 +1,7 @@
 import { fileURLToPath, URL } from 'node:url'
 
 import { defineConfig } from 'vite'
+import { mobileQuery } from './src/util/viewport.js'
 import { viteStaticCopy } from 'vite-plugin-static-copy'
 import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
@@ -20,7 +21,7 @@ export default defineConfig({
         if (!id.endsWith('.css')) return
         const mobile = id.includes('/tdesign-mobile-vue/')
         if (!mobile && !id.includes('/tdesign-vue-next/')) return
-        const query = mobile ? '(width < 768px)' : '(width >= 768px)'
+        const query = mobile ? mobileQuery : 'not ' + mobileQuery
         return '@media ' + query + ' {\n' + code + '\n}'
       },
     },

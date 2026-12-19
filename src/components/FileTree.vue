@@ -129,10 +129,10 @@
           v-else-if="node.getChildren() && node.expanded"
         />
         <Html5Icon
-          v-if="node.data.htmlPath"
+          v-if="documentInfo(node.data)?.type === 'html'"
         />
         <FilePdfIcon
-          v-else-if="node.data.pdfPath"
+          v-else-if="documentInfo(node.data)?.type === 'pdf'"
         />
       </template>
       <template #label="{ node }">

@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { alternateTemplateUrl } from './template.js'
 
 const base = import.meta.env.VITE_DATA_BASE_URL || ''
 export const source = new URL(base + '/Data/', location.href).href
@@ -44,12 +45,17 @@ export function reportChallenge(url) {
 
 export async function network(url, timeout = 30000, retry = false) {
   if (challengeUrl.value && !retry) throw new ChallengeError()
-  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(timeout) })
+  const options = { cache: 'no-store', signal: AbortSignal.timeout(timeout) }
+  let response = await fetch(url, options)
+  if (response.status === 404 && response.headers.get('cf-mitigated') !== 'challenge') {
+    const alternate = alternateTemplateUrl(url)
+    if (alternate) response = await fetch(alternate, options)
+  }
   if (response.headers.get('cf-mitigated') === 'challenge') {
     reportChallenge(url)
     throw new ChallengeError()
   }
-  if (response.status !== 200) throw Error('请求失败 ' + response.status)
+  if (response.status !== 200) throw Object.assign(Error('请求失败 ' + response.status), { status: response.status })
   return response
 }
 
@@ -75,8 +81,8 @@ export function dependencies(text, url, html) {
   if (html) {
     const doc = new DOMParser().parseFromString(text, 'text/html')
     const base = new URL(doc.querySelector('base[href]')?.getAttribute('href') || url, url)
-    for (const node of doc.querySelectorAll('[src],link[rel=stylesheet],[srcset],[style],style')) {
-      add(node.getAttribute('src') || node.getAttribute('href'), base)
+    for (const node of doc.querySelectorAll('[src],link[rel=stylesheet],object[data],[srcset],[style],style')) {
+      add(node.getAttribute('src') || node.getAttribute('href') || node.getAttribute('data'), base)
       for (const item of (node.getAttribute('srcset') || '').split(',')) add(item.trim().split(/\s/)[0], base)
       css(node.tagName === 'STYLE' ? node.textContent : node.getAttribute('style') || '', base)
     }

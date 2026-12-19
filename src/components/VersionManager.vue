@@ -141,10 +141,10 @@ watch([challengeUrl, locked], async ([challenge, busy]) => {
     progress.value = '资料版本已变化，原下载任务已停止。请重新选择资料。'
     return
   }
-  await download(online.value, job.items, job.batch)
+  await download(online.value, job.items, job.batch, job.shared)
 })
 
-async function download(v, items, batch = false) {
+async function download(v, items, batch = false, shared = new Map()) {
   if (locked.value || challengeUrl.value || s.online !== v.DataVersion) return
   s.busy = v.DataVersion
   s.error = progress.value = ''
@@ -171,7 +171,7 @@ async function download(v, items, batch = false) {
         lastProgress = performance.now()
       }
       try {
-        await saveFile(v, item.path, item.type, true)
+        await saveFile(v, item.path, item.type, true, shared)
         if (batch) changeSelection(v, selectedFiles, [item], false)
       }
       catch (error) {
@@ -184,7 +184,7 @@ async function download(v, items, batch = false) {
     progress.value = '下载完成 ' + (items.length - failed) + ' 个，失败 ' + failed + ' 个'
   } catch (e) {
     if (e instanceof ChallengeError) {
-      paused.value = { version: v.DataVersion, items: items?.slice(cursor), batch }
+      paused.value = { version: v.DataVersion, items: items?.slice(cursor), batch, shared }
       progress.value = '下载已暂停，已完成的文件将保留。'
     } else {
       s.error = e.message

@@ -1,4 +1,5 @@
 import { rowsFor } from '@/offline/library.js'
+import { documentPath } from '@/offline/template.js'
 import { defineStore } from 'pinia'
 import { shallowReactive } from 'vue'
 import { listToTDesignTree } from '@/util/util.js'
@@ -13,14 +14,14 @@ export const sections = {
 
 export function documentInfo(row) {
   if (!row) return
-  const path = row.Document || row.htmlPath || row.pdfPath
+  const path = documentPath(row.Document || row.htmlPath || row.pdfPath)
   if (!path) return
   const name = row.SeriesName || row.Serial || row.Subject || row.name_cn || row.name
   return {
     path, name,
-    enPath: row.htmlPath && row.htmlEnPath || path,
+    enPath: row.htmlPath && documentPath(row.htmlEnPath) || path,
     enName: row.name || name,
-    type: row.htmlPath ? 'html' : 'pdf',
+    type: /\.html?(?:[?#]|$)/i.test(path) ? 'html' : 'pdf',
   }
 }
 

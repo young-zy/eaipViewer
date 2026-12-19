@@ -37,7 +37,7 @@ export class ChallengeError extends Error {
 
 export function reportChallenge(url) {
   const target = new URL(url, location.href)
-  if (!challengeUrl.value && target.origin === new URL(source).origin) {
+  if (!challengeUrl.value && (target.origin === location.origin || target.origin === new URL(source).origin)) {
     challengeUrl.value = target.href
   }
 }

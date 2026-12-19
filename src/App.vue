@@ -17,7 +17,24 @@ media.addEventListener('change', resize)
 onBeforeUnmount(() => media.removeEventListener('change', resize))
 
 if (navigator.serviceWorker) {
-  const register = () => navigator.serviceWorker.register('./offline-worker.js').catch(console.warn)
+  const script = new URL('./offline-worker.js', document.baseURI)
+  if (import.meta.env.PROD) script.searchParams.set('v', __EAIP_BUILD_ID__)
+  async function register() {
+    try {
+      await navigator.serviceWorker.register(script.href, { updateViaCache: 'none' })
+    } catch (error) {
+      // Registration hides the response headers. Probe only on failure.
+      if (navigator.onLine && !challengeUrl.value) {
+        try {
+          const response = await fetch(script, { cache: 'no-store', signal: AbortSignal.timeout(10000) })
+          if (response.headers.get('cf-mitigated') === 'challenge') reportChallenge(script.href)
+        } catch (probeError) {
+          console.warn(probeError)
+        }
+      }
+      console.warn(error)
+    }
+  }
   const onMessage = ({ data }) => {
     if (data?.type === 'eaip-challenge') reportChallenge(data.url)
   }

@@ -10,9 +10,12 @@ import AutoImport from 'unplugin-auto-import/vite';
 import Components from 'unplugin-vue-components/vite';
 import { TDesignResolver } from "unplugin-vue-components/resolvers";
 
+const buildId = Date.now()
+
 // https://vite.dev/config/
 export default defineConfig({
   base: '',
+  define: { __EAIP_BUILD_ID__: JSON.stringify(buildId) },
   plugins: [
     // Both TDesign libraries use .t-* classes, including popups mounted on body.
     {
@@ -41,7 +44,7 @@ export default defineConfig({
         const assets = ['index.html', ...Object.keys(bundle).filter(name => name.startsWith('assets/'))]
         const worker = readFileSync(new URL('./offline-worker.js', import.meta.url), 'utf8')
         this.emitFile({ type: 'asset', fileName: 'offline-worker.js', source:
-          'const BUILD_ID=' + Date.now() + ', ASSETS=' + JSON.stringify(assets) + '\n' + worker })
+          'const BUILD_ID=' + buildId + ', ASSETS=' + JSON.stringify(assets) + '\n' + worker })
       },
     },
     vue(),

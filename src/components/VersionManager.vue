@@ -12,7 +12,7 @@ import { fileIndex, indexedSections, countsFor, changeSelection } from '@/offlin
 import { sections, documentInfo } from '@/store/catalog.js'
 import { library as s, status, check, select, remove, rowsFor, saveFile, newer, dueWithoutUpdate, setAutoCache } from '@/offline/library.js'
 import { validity, beijing, notice } from '@/offline/version.js'
-import { absolute } from '@/offline/storage.js'
+import { absolute, challengeUrl, ChallengeError } from '@/offline/storage.js'
 
 const props = defineProps({ mobile: Boolean })
 const buttonSize = computed(() => props.mobile ? 'small' : 'medium')
@@ -37,6 +37,13 @@ const expanded = ref(new Set())
 const cachedOnly = ref(false)
 const filter = ref('')
 const progress = ref('')
+const paused = shallowRef(null)
+const verificationLink = computed(() => {
+  if (!challengeUrl.value) return ''
+  const url = new URL(challengeUrl.value)
+  url.searchParams.set('eaip-verify', '1')
+  return url.href
+})
 const locked = computed(() => !!s.busy || s.checking)
 const bytes = v => fileIndex(v.files).stats.bytes
 const size = n => n < 1048576 ? Math.ceil(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB'
@@ -63,12 +70,12 @@ function clearSelection(version = online.value) {
 watch(online, (_, previous) => clearSelection(previous))
 
 // Make unopened sections selectable without first downloading their documents.
-watch([() => s.open, online], async ([open, version], _, onCleanup) => {
-  if (!open || !version || !s.supported) return
+watch([() => s.open, online, challengeUrl], async ([open, version, challenge], _, onCleanup) => {
+  if (!open || challenge || !version || !s.supported) return
   let cancelled = false
   onCleanup(() => { cancelled = true })
   for (const { file } of Object.values(sections)) {
-    if (cancelled || s.busy) return
+    if (cancelled || s.busy || challengeUrl.value) return
     if (version.catalogs[file]) continue
     try { await rowsFor(file, version) }
     catch (error) {
@@ -128,10 +135,24 @@ function downloadAll(v) {
     () => download(v))
 }
 
+async function resume() {
+  if (locked.value) return
+  await check(true)
+  if (challengeUrl.value || !paused.value) return
+  const job = paused.value
+  paused.value = null
+  if (s.online !== job.version || !online.value) {
+    progress.value = '资料版本已变化，原下载任务已停止。请重新选择资料。'
+    return
+  }
+  await download(online.value, job.items, job.batch)
+}
+
 async function download(v, items, batch = false) {
-  if (locked.value || s.online !== v.DataVersion) return
+  if (locked.value || challengeUrl.value || s.online !== v.DataVersion) return
   s.busy = v.DataVersion
   s.error = progress.value = ''
+  let cursor = 0
   try {
     if (!items) {
       const rows = []
@@ -148,6 +169,7 @@ async function download(v, items, batch = false) {
     let failed = 0
     let lastProgress = -Infinity
     for (const [i, item] of items.entries()) {
+      cursor = i
       if (performance.now() - lastProgress >= 200) {
         progress.value = '下载 ' + (i + 1) + ' / ' + items.length
         lastProgress = performance.now()
@@ -157,13 +179,22 @@ async function download(v, items, batch = false) {
         if (batch) changeSelection(v, selectedFiles, [item], false)
       }
       catch (error) {
+        if (error instanceof ChallengeError) throw error
         failed++
         s.error = error.message
         if (!s.online || !navigator.onLine) throw error
       }
     }
     progress.value = '下载完成 ' + (items.length - failed) + ' 个，失败 ' + failed + ' 个'
-  } catch (e) { s.error = e.message; progress.value = '下载中断' }
+  } catch (e) {
+    if (e instanceof ChallengeError) {
+      paused.value = { version: v.DataVersion, items: items?.slice(cursor), batch }
+      progress.value = '下载已暂停，已完成的文件将保留。'
+    } else {
+      s.error = e.message
+      progress.value = '下载中断'
+    }
+  }
   finally { s.busy = '' }
 }
 
@@ -180,6 +211,7 @@ function erase() {
 async function eraseConfirmed(ids) {
   try {
     await remove(ids)
+    if (ids.includes(paused.value?.version)) paused.value = null
     chosen.value = []
     expanded.value.clear()
     progress.value = ''
@@ -197,9 +229,20 @@ async function eraseConfirmed(ids) {
     <div class="manager" :class="{ compact: mobile }">
       <header>
         <strong>离线管理</strong>
-        <UiButton :size="buttonSize" theme="default" :loading="s.checking" :disabled="locked" @click="check">{{ s.checking ? '检查中…' : '检查更新' }}</UiButton>
+        <UiButton :size="buttonSize" theme="default" :loading="s.checking" :disabled="locked || !!challengeUrl" @click="check()">{{ s.checking ? '检查中…' : '检查更新' }}</UiButton>
         <UiButton :size="buttonSize" theme="default" @click="s.open = false">关闭</UiButton>
       </header>
+      <div v-if="challengeUrl" class="verification" role="alert">
+        <b>需要完成 Cloudflare 安全验证</b>
+        <div>请在新页面完成验证，然后返回此处重试。已缓存的资料仍可阅读。</div>
+        <div class="actions">
+          <a :href="verificationLink" target="_blank" rel="noopener noreferrer">前往验证 ↗</a>
+          <UiButton :size="buttonSize" theme="primary" :disabled="locked" @click="resume">
+            {{ paused ? '验证后继续下载' : '验证后重试' }}
+          </UiButton>
+          <UiButton :size="buttonSize" theme="default" @click="s.open = false">稍后验证</UiButton>
+        </div>
+      </div>
       <section aria-live="polite">
         <div class="summary">
           <span>阅读版本 <b>{{ s.selected || '无' }}</b></span>
@@ -215,7 +258,7 @@ async function eraseConfirmed(ids) {
           <small v-if="s.savingPreference">正在保存设置…</small>
           <small v-else>{{ s.autoCache ? '打开 PDF 或 HTML 时自动保存到本地' : '仅手动下载，已缓存的文件仍可离线阅读' }}</small>
         </div>
-        <div v-if="online && newer" class="summary">
+        <div v-if="online && newer && !challengeUrl" class="summary">
           新版生效时间 {{ start(online) }}（北京时间）
           <UiButton :size="buttonSize" theme="primary" :disabled="locked || !s.supported" @click="downloadAll(online)">下载新版本</UiButton>
         </div>
@@ -247,7 +290,7 @@ async function eraseConfirmed(ids) {
             <span class="stats">{{ root.stats.count }} 份文档 · {{ size(root.stats.bytes) }}</span>
             <div class="actions">
               <UiButton :size="buttonSize" theme="default" v-if="s.selected !== root.id" :disabled="locked" @click="select(root.id)">切换使用</UiButton>
-              <UiButton :size="buttonSize" theme="default" v-if="s.online === root.id" :disabled="locked || !s.supported" @click="downloadAll(root.v)">下载全部</UiButton>
+              <UiButton :size="buttonSize" theme="default" v-if="s.online === root.id" :disabled="locked || !s.supported || !!challengeUrl" @click="downloadAll(root.v)">下载全部</UiButton>
             </div>
             <div class="dates">
               <span :class="dueWithoutUpdate(root.v) ? 'version-due' : { warning: expired(root.v) }">{{ notice(root.v, s.online, s.now) }}</span>
@@ -279,7 +322,7 @@ async function eraseConfirmed(ids) {
                 </small>
                 <span v-if="root.id === s.online" @click.stop>
                   <UiButton :size="buttonSize" variant="text" theme="primary" shape="square"
-                          :disabled="locked || !s.supported || !node.items.length"
+                          :disabled="locked || !s.supported || !!challengeUrl || !node.items.length"
                           :title="node.path ? '下载或重新校验文件' : '下载当前列表中的 ' + node.items.length + ' 个文件'"
                           :aria-label="'下载 ' + node.title" @click="download(root.v, node.items)">
                     <template #icon><DownloadIcon /></template>
@@ -293,7 +336,7 @@ async function eraseConfirmed(ids) {
       <footer v-if="selectedFiles.size">
         <span>已选 {{ selectedFiles.size }} 个文件</span>
         <UiButton :size="buttonSize" theme="default" :disabled="locked" @click="clearSelection()">清空选择</UiButton>
-        <UiButton :size="buttonSize" theme="primary" :disabled="locked || !online" @click="download(online, [...selectedFiles.values()], true)">下载所选</UiButton>
+        <UiButton :size="buttonSize" theme="primary" :disabled="locked || !online || !!challengeUrl" @click="download(online, [...selectedFiles.values()], true)">下载所选</UiButton>
       </footer>
       <footer v-else>
         <UiButton :size="buttonSize" theme="default" :disabled="!tree.length" @click="chosen = tree.every(r => chosen.includes(r.id)) ? [] : tree.map(r => r.id)">全选 / 取消</UiButton>
@@ -334,6 +377,9 @@ footer > :last-child, .summary small { margin-left: auto; }
 section { max-height: 25dvh; overflow: auto; flex-shrink: 0; }
 .summary { gap: 4px 18px; }
 .summary.auto-cache { gap: 4px 10px; margin: 8px 0; }
+.verification { padding: 10px; background: var(--td-warning-color-light); border-radius: 6px; }
+.verification .actions { margin-top: 8px; }
+.verification a { color: var(--td-brand-color); }
 .notice { margin: 5px 0; }
 .search { flex: 1; min-width: 180px; }
 .browser { flex: 1; overflow: auto; overscroll-behavior: contain; }

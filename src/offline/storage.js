@@ -1,3 +1,5 @@
+import { ref } from 'vue'
+
 const base = import.meta.env.VITE_DATA_BASE_URL || ''
 export const source = new URL(base + '/Data/', location.href).href
 export const customerUrl = base ? source + 'Customers.js' : new URL(import.meta.env.BASE_URL + 'Data/Customers.js', location.href).href
@@ -26,8 +28,27 @@ export async function db(store, method, ...args) {
   })
 }
 
-export async function network(url, timeout = 30000) {
+export const challengeUrl = ref('')
+export class ChallengeError extends Error {
+  constructor() {
+    super('需要完成 Cloudflare 安全验证')
+  }
+}
+
+export function reportChallenge(url) {
+  const target = new URL(url, location.href)
+  if (!challengeUrl.value && (target.origin === location.origin || target.origin === new URL(source).origin)) {
+    challengeUrl.value = target.href
+  }
+}
+
+export async function network(url, timeout = 30000, retry = false) {
+  if (challengeUrl.value && !retry) throw new ChallengeError()
   const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(timeout) })
+  if (response.headers.get('cf-mitigated') === 'challenge') {
+    reportChallenge(url)
+    throw new ChallengeError()
+  }
   if (response.status !== 200) throw Error('请求失败 ' + response.status)
   return response
 }
@@ -44,7 +65,7 @@ export function dependencies(text, url, html) {
   function add(path, base) {
     if (!path || /^(#|data:|javascript:|blob:)/i.test(path)) return
     const target = new URL(path, base)
-    if (target.origin !== new URL(source).origin) return
+    if (target.origin !== new URL(source).origin || target.pathname.startsWith('/cdn-cgi/')) return
     target.hash = ''
     links.add(target.href)
   }

@@ -1,4 +1,5 @@
 <script setup>
+import { library, status as versionStatus, dueWithoutUpdate } from '@/offline/library.js'
 import { computed, ref, defineAsyncComponent } from 'vue'
 import { useRoute } from 'vue-router'
 import {
@@ -84,6 +85,9 @@ function openCatalogOnTap(event) {
             </button>
           </template>
         </MobileNavbar>
+        <div v-if="library.selected" class="version-info" role="status">
+          {{ library.selected }} · <span :class="{ 'version-due': dueWithoutUpdate() }">{{ versionStatus }}</span>
+        </div>
       </header>
       <main>
         <MobileLoading
@@ -166,6 +170,14 @@ function openCatalogOnTap(event) {
           <MobileButton
             block
             variant="outline"
+            @click="showMore = false; library.open = true"
+          >
+            <template #icon><Icon name="cloud-download" /></template>
+            {{ chinese ? '离线管理' : 'Offline management' }}
+          </MobileButton>
+          <MobileButton
+            block
+            variant="outline"
             @click="settings.setLanguage(chinese ? 'en' : 'cn')"
           >
             {{ chinese ? 'English' : '中文' }}
@@ -173,7 +185,7 @@ function openCatalogOnTap(event) {
           <template v-if="customerInfo">
             <strong>{{ customerInfo.DataName }} · {{ customerInfo.DataVersion }}</strong>
             <span>{{ text.published }} · {{ customerInfo.PublishDate }}</span>
-            <span>{{ text.effective }} · {{ customerInfo.EffectiveShow }}</span>
+            <span>截止日期 · {{ customerInfo.Deadline }}</span>
           </template>
           <a
             href="https://github.com/young-zy/eaipViewer"
@@ -187,6 +199,12 @@ function openCatalogOnTap(event) {
 </template>
 
 <style scoped>
+.version-info {
+  padding: 5px 12px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--td-text-color-secondary);
+}
 .mobile {
   display: flex;
   flex-direction: column;

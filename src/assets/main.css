@@ -1,3 +1,7 @@
+.version-due {
+  color: var(--td-warning-color, #ed7b2f);
+}
+
 html {
   color-scheme: light;
   --scrollbar-thumb: #b8c1cc;

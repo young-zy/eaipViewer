@@ -1,3 +1,4 @@
+import { rowsFor } from '@/offline/library.js'
 import { defineStore } from 'pinia'
 import { shallowReactive } from 'vue'
 import { listToTDesignTree } from '@/util/util.js'
@@ -27,22 +28,32 @@ export const useCatalog = defineStore('catalog', () => {
   const data = shallowReactive({})
   const status = shallowReactive({})
 
+  let generation = 0
+  function reset() {
+    generation++
+    for (const key of Object.keys(status)) {
+      delete data[key]
+      delete status[key]
+    }
+  }
+
   async function load(name) {
     const section = sections[name]
     if (!section || status[name] === 'loading' || data[name]) return
     status[name] = 'loading'
+    const token = generation
     try {
-      const response = await fetch(`${import.meta.env.VITE_DATA_BASE_URL}/Data/JsonPath/${section.file}.JSON`)
-      if (!response.ok) throw new Error(response.statusText)
-      const rows = await response.json()
+      const rows = await rowsFor(section.file)
+      if (token !== generation) return
       const index = new Map(rows.map(row => [String(row[section.key]), row]))
       data[name] = { index, rows: section.key === 'id' ? listToTDesignTree(rows) : rows }
       status[name] = 'ready'
     } catch (error) {
+      if (token !== generation) return
       status[name] = 'error'
       console.error(name, error)
     }
   }
 
-  return { data, status, load }
+  return { data, status, load, reset }
 })

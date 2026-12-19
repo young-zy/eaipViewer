@@ -1,4 +1,5 @@
 import { updateFile } from './treeIndex.js'
+import { templateScript, templateImages, decorative } from './template.js'
 import { reactive, computed, toRaw } from 'vue'
 import { parseCustomer, compareVersions, notice, validity } from './version.js'
 import { source, customerUrl, absolute, key, cacheName, network, db, dependencies, localUrl, challengeUrl, ChallengeError } from './storage.js'
@@ -93,6 +94,49 @@ export async function check(retry = false) {
   }
 }
 
+// Rebuild the dependency graph for old downloads without contacting the server.
+// All query variants of a physical template share its static markup.
+async function auditTemplates(v) {
+  const files = toRaw(v.files)
+  const pages = Object.keys(files).filter(url => files[url].document && /_AIP\.html/i.test(url))
+  if (!pages.length || !window.caches) return
+  const cache = await caches.open(cacheName(v.DataVersion))
+  const stored = new Set((await cache.keys()).map(request => request.url))
+  const parsed = new Map()
+  async function links(url, page, script) {
+    const html = url === page
+    const key = html ? url.split('?')[0] : url
+    if (parsed.has(key)) return parsed.get(key)
+    if (url === script && files[url]?.images) return files[url].images
+    const response = await cache.match(url)
+    if (!response) return null
+    if (url === script && /text\/html/i.test(response.headers.get('content-type'))) return null
+    const text = await response.text()
+    const children = url === script ? templateImages(text, page) : [...dependencies(text, url, html)]
+    if (url === script && files[url]) files[url].images = children
+    parsed.set(key, children)
+    return children
+  }
+  for (const page of pages) {
+    const script = templateScript(page)
+    if (!script) continue
+    const queue = new Set([page, script])
+    let complete = true
+    for (const url of queue) {
+      if (!stored.has(url)) {
+        if (!decorative(url)) complete = false
+        continue
+      }
+      if (url === page || url === script || /\.css($|\?)/i.test(url)) {
+        const children = await links(url, page, script)
+        if (!children) complete = false
+        else for (const child of children) queue.add(child)
+      }
+    }
+    files[page].complete = complete
+  }
+}
+
 export async function init() {
   try {
     const saved = await db('settings', 'get', source)
@@ -100,6 +144,7 @@ export async function init() {
     s.versions = (await db('versions', 'getAll')).filter(v => v.source === source)
       .sort((a, b) => compareVersions(b.DataVersion, a.DataVersion) || 0)
     await Promise.all(s.versions.map(async v => {
+      await auditTemplates(v).catch(console.warn)
       v.catalogs = await db('catalogs', 'get', key(v.DataVersion)) || v.catalogs || {}
     }))
     if (!current.value) s.selected = s.versions[0]?.DataVersion || ''
@@ -166,41 +211,60 @@ export async function rowsFor(file, v = current.value) {
 }
 
 const pending = new Map()
-async function cacheFile(v, path, type, refresh) {
+async function cacheFile(v, path, type, refresh, shared) {
   const version = v.DataVersion
   const url = absolute(path)
   if (new URL(url).origin !== location.origin) throw Error('仅支持同源离线文档')
   const cache = await caches.open(cacheName(version))
   const old = await cache.match(url)
-  if (old && v.files[url]?.complete && !refresh) return
+  const script = type === 'html' && templateScript(url)
+  if (old && v.files[url]?.complete && !refresh) {
+    if (!script || await cache.match(script)) return
+    updateFile(v.files, url, { ...v.files[url], complete: false })
+  }
   if (s.online !== version) throw Error('此版本未完整缓存，无法从当前服务器补下载')
   await verify(v)
   const queue = new Set([url])
+  if (script) queue.add(script)
   const staged = []
   let complete = true
   for (const resource of queue) {
+    if (resource !== url && shared?.has(resource)) {
+      for (const link of shared.get(resource)) queue.add(link)
+      continue
+    }
     try {
       const response = await network(resource)
       const blob = await response.blob()
+      if (resource !== url && /text\/html/i.test(blob.type) && /\.(?:m?js|css|png|jpe?g|gif|webp|svg)($|\?)/i.test(resource)) {
+        throw Error('关联资源错误返回了 HTML')
+      }
       if (resource === url && type === 'pdf' && !(await blob.slice(0, 1024).text()).includes('%PDF-')) throw Error('PDF 无效')
       const html = resource === url && type === 'html'
-      if (html || /text\/css/i.test(blob.type) || /\.css($|\?)/i.test(resource)) {
-        for (const link of dependencies(await blob.text(), resource, html)) queue.add(link)
+      let links = []
+      if (resource === script) links = templateImages(await blob.text(), url)
+      else if (html || /text\/css/i.test(blob.type) || /\.css($|\?)/i.test(resource)) {
+        links = [...dependencies(await blob.text(), resource, html)]
       }
+      for (const link of links) queue.add(link)
       const etag = response.headers.get('etag')
       const modified = response.headers.get('last-modified')
       const hash = !etag && !modified
         ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))).join('-')
         : null
-      staged.push({ resource, blob, etag, modified, hash })
+      staged.push({ resource, blob, etag, modified, hash, links })
     } catch (e) {
+      if (e.status === 404 && decorative(resource)) {
+        shared?.set(resource, [])
+        continue
+      }
       if (e instanceof ChallengeError || resource === url || old && v.files[url]?.complete) throw e
       complete = false
     }
   }
   await verify(v)
   if (!s.versions.includes(v)) throw Error('该版本已删除')
-  for (const { resource, blob, etag, modified, hash } of staged.reverse()) {
+  for (const { resource, blob, etag, modified, hash, links } of staged.reverse()) {
     if (!s.versions.includes(v)) throw Error('该版本已删除')
     const meta = v.files[resource]
     const unchanged = meta && meta.size === blob.size &&
@@ -209,15 +273,17 @@ async function cacheFile(v, path, type, refresh) {
       await cache.put(resource, new Response(blob))
     }
     updateFile(v.files, resource, { size: blob.size, etag, modified, hash,
+      ...(resource === script ? { images: links } : {}),
       document: resource === url || !!meta?.document, complete: resource === url ? complete : meta?.complete })
+    if (resource !== url) shared?.set(resource, links)
   }
   if (s.versions.includes(v)) await persist(v)
   if (!complete) throw Error('部分关联资源下载失败')
 }
 
-export function saveFile(v, path, type, refresh = false) {
+export function saveFile(v, path, type, refresh = false, shared) {
   const id = JSON.stringify([v.DataVersion, path])
-  if (!pending.has(id)) pending.set(id, cacheFile(v, path, type, refresh).finally(() => pending.delete(id)))
+  if (!pending.has(id)) pending.set(id, cacheFile(v, path, type, refresh, shared).finally(() => pending.delete(id)))
   return pending.get(id)
 }
 
@@ -241,7 +307,13 @@ export async function readerSource(path, type) {
   }
   const cached = await caches.match(url, { cacheName: cacheName(v.DataVersion) })
   const online = s.online === v.DataVersion && navigator.onLine && !challengeUrl.value
-  if (cached && (s.autoCache || v.files[url]?.complete || !online)) {
+  const script = cached && type === 'html' && templateScript(url)
+  if (script && !(await caches.match(script, { cacheName: cacheName(v.DataVersion) }))) {
+    if (v.files[url]?.complete) updateFile(v.files, url, { ...v.files[url], complete: false })
+    if (online) return url
+    throw Error('该版本缺少正文脚本，请在同版资料可用时重新下载')
+  }
+  if (cached && (v.files[url]?.complete || !online)) {
     if (navigator.serviceWorker.controller) return localUrl(v.DataVersion, url)
     if (type === 'pdf') return cached.blob()
     if (!online) return null

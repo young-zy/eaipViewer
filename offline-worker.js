@@ -1,7 +1,17 @@
 // Only production builds inject BUILD_ID and ASSETS. Leave Vite's dev server and HMR uncached.
-const shell = typeof BUILD_ID === 'undefined' ? null : 'eaip-app-' + self.registration.scope + '-' + BUILD_ID
+const prefix = 'eaip-app-' + self.registration.scope + '-'
+const shell = typeof BUILD_ID === 'undefined' ? null : prefix + BUILD_ID
 const root = new URL('__eaip/', self.registration.scope).href
 const challenged = response => response?.headers.get('cf-mitigated') === 'challenge'
+
+function validAsset(path, response) {
+  if (!response || response.status !== 200 || challenged(response)) return false
+  const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+  if (path.endsWith('index.html')) return mime === 'text/html'
+  if (/\.m?js$/i.test(path)) return /^(application|text)\/(x-)?(java|ecma)script$/.test(mime)
+  if (path.endsWith('.css')) return mime === 'text/css'
+  return mime !== 'text/html' && mime !== 'application/xhtml+xml'
+}
 
 async function notifyChallenge(url, clientId) {
   const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
@@ -21,7 +31,10 @@ async function installShell() {
       await notifyChallenge(url)
       throw Error('Cloudflare verification required')
     }
-    if (response.status !== 200) throw Error('Cannot cache ' + path)
+    if (!validAsset(path, response)) throw Error('Cannot cache ' + path + ': ' + response.status + ' ' + response.headers.get('content-type'))
+    if (path === 'index.html' && !(await response.clone().text()).includes('data-build="' + BUILD_ID + '"')) {
+      throw Error('index.html does not match the website build')
+    }
     return [url, response]
   }))
   const cache = await caches.open(shell)
@@ -34,18 +47,33 @@ self.addEventListener('message', event => {
   if (!shell) return
   if (event.data?.type === 'eaip-build-query') {
     event.source?.postMessage({ type: 'eaip-build', id: BUILD_ID })
+    if (event.data.pageBuild === BUILD_ID && event.source?.id) {
+      event.waitUntil(cleanupShells(event.source.id))
+    }
   }
   if (event.data?.type === 'eaip-activate' && event.data.id === BUILD_ID) {
     event.waitUntil(self.skipWaiting())
   }
 })
+async function olderShells() {
+  return (await caches.keys()).filter(name => name.startsWith(prefix) &&
+    /^\d+$/.test(name.slice(prefix.length)) && Number(name.slice(prefix.length)) < BUILD_ID).reverse()
+}
+
+async function cleanupShells(currentClient) {
+  if (!shell) return
+  try {
+    // Keep every older build until no other window can still import its chunks.
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    if (windows.some(client => client.url.startsWith(self.registration.scope) && client.id !== currentClient)) return
+    await Promise.all((await olderShells()).map(name => caches.delete(name)))
+  } catch (error) {
+    console.warn('Cannot clean up old website caches', error)
+  }
+}
+
 self.addEventListener('activate', event => {
-  event.waitUntil((async () => {
-    for (const name of shell ? await caches.keys() : []) {
-      if (name !== shell && name.startsWith('eaip-app-' + self.registration.scope + '-')) await caches.delete(name)
-    }
-    await self.clients.claim()
-  })())
+  event.waitUntil(cleanupShells().then(() => self.clients.claim()))
 })
 
 async function local(request, context) {
@@ -101,17 +129,40 @@ self.addEventListener('fetch', event => {
     if (request.url.startsWith(root)) return local(request, request.url)
     const client = event.clientId && await self.clients.get(event.clientId)
     if (client && client.url.startsWith(root)) return local(request, client.url)
-    const cache = shell && request.cache !== 'no-store' ? await caches.open(shell) : null
-    url.hash = ''
-    const hit = await cache?.match(url.href === self.registration.scope ? new URL('index.html', self.registration.scope).href : request)
-    if (hit && !challenged(hit)) return hit
-    const result = await fetch(request)
+    const asset = url.href.startsWith(new URL('assets/', self.registration.scope).href)
+    const pdf = url.href.startsWith(new URL('pdfjs/', self.registration.scope).href)
+    let cache
+    if (shell && request.cache !== 'no-store' && (asset || pdf)) {
+      try {
+        cache = await caches.open(shell)
+        const hit = await cache.match(request)
+        if (validAsset(url.pathname, hit)) return hit
+        if (asset) {
+          for (const cacheName of await olderShells()) {
+            const prior = await caches.match(request, { cacheName })
+            if (validAsset(url.pathname, prior)) return prior
+          }
+        }
+      } catch (error) {
+        console.warn('Website cache unavailable', error)
+      }
+    }
+    let result = await fetch(request)
+    // Direct online reading uses iframe/image requests. Managed downloads
+    // handle the same fallback in storage.js, including before worker activation.
+    if (result.status === 404 && !challenged(result) &&
+        ['iframe', 'image'].includes(request.destination) && /\/HtmlTemplate\/Html\//i.test(url.pathname)) {
+      url.pathname = url.pathname.replace(/\/HtmlTemplate\/Html\//i, part =>
+        part === '/HtmlTemplate/HTML/' ? '/HtmlTemplate/Html/' : '/HtmlTemplate/HTML/')
+      result = await fetch(url.href, { credentials: request.credentials, signal: request.signal })
+    }
     if (challenged(result)) {
       if (event.clientId || request.destination === 'iframe') await notifyChallenge(request.url, event.clientId)
       return result
     }
-    if (cache && result.status === 200 && url.href.startsWith(new URL('pdfjs/', self.registration.scope).href)) {
-      await cache.put(request, result.clone())
+    if (cache && pdf && validAsset(url.pathname, result)) {
+      try { await cache.put(request, result.clone()) }
+      catch (error) { console.warn('Cannot cache PDF.js resource', error) }
     }
     return result
   })())

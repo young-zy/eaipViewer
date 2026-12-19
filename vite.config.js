@@ -40,6 +40,9 @@ export default defineConfig({
       name: 'eaip-offline',
       apply: 'build',
       enforce: 'post',
+      transformIndexHtml(html) {
+        return html.replace('<html ', '<html data-build="' + buildId + '" ')
+      },
       generateBundle(_, bundle) {
         const assets = ['index.html', ...Object.keys(bundle).filter(name => name.startsWith('assets/'))]
         const worker = readFileSync(new URL('./offline-worker.js', import.meta.url), 'utf8')

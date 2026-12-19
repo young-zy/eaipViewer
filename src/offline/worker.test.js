@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm'
 const script = readFileSync(new URL('../../offline-worker.js', import.meta.url), 'utf8')
 const scope = 'https://example.org/'
 
-function worker(fetch, cached) {
+function worker(fetch, cached, overrides = {}) {
   const events = {}
   const writes = []
   const messages = []
@@ -14,16 +14,17 @@ function worker(fetch, cached) {
   const client = { id: 'viewer', url: scope, postMessage: message => messages.push(message) }
   runInNewContext(script, {
     URL, Response, fetch, AbortController, setTimeout, clearTimeout,
-    location: new URL(scope), BUILD_ID: 'test', ASSETS: ['index.html', 'app.js'],
+    location: new URL(scope), BUILD_ID: 2, ASSETS: ['index.html', 'app.js'],
     self: {
       skipWaiting: async () => { activations++ },
       registration: { scope },
-      clients: { get: async () => client, matchAll: async () => [client] },
+      clients: { get: async () => client, matchAll: async () => [client], claim: async () => {} },
       addEventListener: (name, callback) => { events[name] = callback },
     },
     caches: {
       match: async url => url === scope + 'index.html' ? cached : undefined,
       open: async () => ({ match: async () => cached, put: key => writes.push(key) }),
+      ...overrides,
     },
   })
   return { events, writes, messages, activations: () => activations }
@@ -34,7 +35,7 @@ test('only explicit activation of the matching website build skips waiting', asy
   let reply
   events.message({ data: { type: 'eaip-build-query' }, source: { postMessage: data => { reply = data } } })
   assert.equal(reply.type, 'eaip-build')
-  assert.equal(reply.id, 'test')
+  assert.equal(reply.id, 2)
   events.message({ data: { type: 'eaip-activate', id: 'old' } })
   assert.equal(activations(), 0)
   let done
@@ -75,11 +76,14 @@ test('no-store data and iframe challenges reach the viewer', async () => {
   assert.equal(messages.length, 2)
 })
 
+const index = (id = 2) => new Response('<html data-build="' + id + '">', { headers: { 'Content-Type': 'text/html' } })
+const scriptResponse = () => new Response('script', { headers: { 'Content-Type': 'text/javascript; charset=UTF-8' } })
+
 for (const status of [200, 403]) {
   test('challenge ' + status + ' aborts installation before any cache writes', async () => {
     const { events, writes, messages } = worker(url => url.endsWith('app.js')
       ? new Response('verify', { status, headers: { 'cf-mitigated': 'challenge' } })
-      : new Response('viewer'))
+      : index())
     let install
     events.install({ waitUntil: promise => { install = promise } })
     await assert.rejects(install, /verification required/)
@@ -93,7 +97,7 @@ test('PDF.js caches only the successful retry and reports only challenges', asyn
   const responses = [
     new Response('verify', { headers: { 'cf-mitigated': 'challenge' } }),
     new Response('denied', { status: 403 }),
-    new Response('script'),
+    scriptResponse(),
   ]
   const request = new Request(scope + 'pdfjs/viewer.js')
   for (const expected of [0, 0, 1]) {
@@ -106,6 +110,54 @@ test('PDF.js caches only the successful retry and reports only challenges', asyn
   }
 })
 
+test('installation rejects HTML scripts and stale entry pages before writing', async () => {
+  for (const [page, js, error] of [
+    [index(), index(), /Cannot cache app.js/],
+    [index(1), scriptResponse(), /does not match/],
+    [index(), scriptResponse(), null],
+  ]) {
+    const { events, writes } = worker(url => url.endsWith('.js') ? js : page)
+    let install
+    events.install({ waitUntil: promise => { install = promise } })
+    if (error) await assert.rejects(install, error)
+    else await install
+    assert.equal(writes.length, error ? 0 : 2)
+  }
+})
+
+test('PDF.js fetch survives a full or inaccessible cache', async () => {
+  const full = () => { throw new DOMException('Full', 'QuotaExceededError') }
+  for (const open of [full, () => ({ match: () => undefined, put: full })]) {
+    const { events } = worker(() => new Response('font'), null, { open })
+    let result
+    events.fetch({ request: new Request(scope + 'pdfjs/font.ttf'), respondWith: p => { result = p } })
+    assert.equal(await (await result).text(), 'font')
+  }
+})
+
+test('previous website chunks remain available to an old tab without using document caches', async () => {
+  const prefix = 'eaip-app-' + scope + '-'
+  const deleted = []
+  const { events } = worker(() => { throw Error('offline') }, null, {
+    keys: () => [prefix + 0, 'eaip-documents-1', prefix + 1, prefix + 2],
+    delete: name => deleted.push(name),
+    match: (_, options) => options.cacheName === prefix + 1 ? scriptResponse() : undefined,
+  })
+  let result
+  events.activate({ waitUntil: p => { result = p } })
+  await result
+  assert.deepEqual(deleted, [])
+  events.fetch({ request: new Request(scope + 'assets/old.js'), respondWith: p => { result = p } })
+  assert.equal(await (await result).text(), 'script')
+  events.message({
+    data: { type: 'eaip-build-query', pageBuild: 2 },
+    source: { id: 'viewer', postMessage() {} },
+    waitUntil: p => { result = p },
+  })
+  await result
+  assert.deepEqual(deleted.sort(), [prefix + 0, prefix + 1])
+})
+
 test('verification navigation and Cloudflare endpoints go directly to the network', () => {
   const { events } = worker()
   for (const path of ['?eaip-verify=1', 'cdn-cgi/challenge-platform/script.js']) {
@@ -113,5 +165,23 @@ test('verification navigation and Cloudflare endpoints go directly to the networ
       request: { method: 'GET', url: scope + path, mode: 'navigate' },
       respondWith: () => assert.fail('unexpected interception'),
     })
+  }
+})
+
+test('online iframe retries the package directory spelling only for a 404', async () => {
+  const url = scope + 'Data/HtmlTemplate/Html/AOI_AIP.html?jsId=abc'
+  for (const status of [404, 403]) {
+    const calls = []
+    const { events } = worker(request => {
+      calls.push(request.url || request)
+      return new Response('', { status })
+    })
+    let result
+    events.fetch({
+      request: { url, destination: 'iframe', method: 'GET' },
+      respondWith: promise => { result = promise },
+    })
+    await result
+    assert.deepEqual(calls, status === 404 ? [url, url.replace('/Html/', '/HTML/')] : [url])
   }
 })

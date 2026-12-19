@@ -19,25 +19,25 @@ onBeforeUnmount(() => media.removeEventListener('change', resize))
 
 const production = import.meta.env.PROD
 const registration = shallowRef(null)
-if (navigator.serviceWorker) {
+async function register(build = __EAIP_BUILD_ID__) {
   const script = new URL('./offline-worker.js', document.baseURI)
-  if (import.meta.env.PROD) script.searchParams.set('v', __EAIP_BUILD_ID__)
-  async function register() {
-    try {
-      registration.value = await navigator.serviceWorker.register(script.href, { updateViaCache: 'none' })
-    } catch (error) {
-      // Registration hides the response headers. Probe only on failure.
-      if (navigator.onLine && !challengeUrl.value) {
-        try {
-          const response = await fetch(script, { cache: 'no-store', signal: AbortSignal.timeout(10000) })
-          if (response.headers.get('cf-mitigated') === 'challenge') reportChallenge(script.href)
-        } catch (probeError) {
-          console.warn(probeError)
-        }
+  if (production) script.searchParams.set('v', build)
+  try {
+    registration.value = await navigator.serviceWorker.register(script.href, { updateViaCache: 'none' })
+  } catch (error) {
+    // Registration hides the response headers. Probe only on failure.
+    if (navigator.onLine && !challengeUrl.value) {
+      try {
+        const response = await fetch(script, { cache: 'no-store', signal: AbortSignal.timeout(10000) })
+        if (response.headers.get('cf-mitigated') === 'challenge') reportChallenge(script.href)
+      } catch (probeError) {
+        console.warn(probeError)
       }
-      console.warn(error)
     }
+    console.warn(error)
   }
+}
+if (navigator.serviceWorker) {
   const onMessage = ({ data }) => {
     if (data?.type === 'eaip-challenge') reportChallenge(data.url)
   }
@@ -91,7 +91,12 @@ watchEffect(() => {
 </script>
 
 <template>
-  <AppUpdateDialog v-if="registration && production" :registration="registration" :mobile="mobile" />
+  <AppUpdateDialog
+    v-if="registration && production"
+    :registration="registration"
+    :mobile="mobile"
+    @update="register"
+  />
   <VersionManager :mobile="mobile" />
   <template v-if="library.ready">
     <MobileLayout

@@ -56,26 +56,49 @@ async function local(request, context) {
   } })
 }
 
+// A cached entry page must not hide a top-level Cloudflare challenge.
+async function navigate(request, index) {
+  let response
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 8000)
+  try {
+    response = await fetch(request, { cache: 'no-store', signal: controller.signal })
+    if (challenged(response) || response.status < 500) return response
+  } catch (error) {
+    if (request.signal?.aborted) throw error
+  } finally {
+    clearTimeout(timeout)
+  }
+  const cached = await caches.match(index, { cacheName: shell })
+  return cached && !challenged(cached) ? cached : response || Response.error()
+}
+
 self.addEventListener('fetch', event => {
   const request = event.request
   if (request.method !== 'GET') return
   const url = new URL(request.url)
   if (url.origin !== location.origin || url.pathname.startsWith('/cdn-cgi/')) return
   if (url.searchParams.has('eaip-verify') && request.mode === 'navigate') return
+  if (shell && request.mode === 'navigate' && request.destination === 'document') {
+    const index = new URL('index.html', self.registration.scope)
+    if (url.pathname === new URL(self.registration.scope).pathname || url.pathname === index.pathname) {
+      event.respondWith(navigate(request, index.href))
+      return
+    }
+  }
   if (!shell && !request.url.startsWith(root) && !request.referrer.startsWith(root) &&
       !url.pathname.includes('/Data/')) return
   event.respondWith((async () => {
     if (request.url.startsWith(root)) return local(request, request.url)
     const client = event.clientId && await self.clients.get(event.clientId)
     if (client && client.url.startsWith(root)) return local(request, client.url)
-    if (request.cache === 'no-store') return fetch(request)
-    const cache = shell && await caches.open(shell)
+    const cache = shell && request.cache !== 'no-store' ? await caches.open(shell) : null
     url.hash = ''
     const hit = await cache?.match(url.href === self.registration.scope ? new URL('index.html', self.registration.scope).href : request)
     if (hit && !challenged(hit)) return hit
     const result = await fetch(request)
     if (challenged(result)) {
-      if (event.clientId) await notifyChallenge(request.url, event.clientId)
+      if (event.clientId || request.destination === 'iframe') await notifyChallenge(request.url, event.clientId)
       return result
     }
     if (cache && result.status === 200 && url.href.startsWith(new URL('pdfjs/', self.registration.scope).href)) {

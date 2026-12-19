@@ -138,7 +138,7 @@ function choose(_, path) {
     @close="visible = false"
   >
     <template #header>
-      <span ref="header" hidden />
+      <span ref="header" class="file-cascader-marker" hidden />
       <MobileButton
         v-if="failed.length"
         variant="text"
@@ -163,6 +163,12 @@ function choose(_, path) {
   .t-cascader {
     --td-cascader-content-height: min(75dvh, var(--catalog-height, 100dvh) - 140px);
     padding-bottom: env(safe-area-inset-bottom);
+  }
+  .t-cascader:has(.file-cascader-marker) * {
+    scrollbar-width: none;
+  }
+  .t-cascader:has(.file-cascader-marker) *::-webkit-scrollbar {
+    display: none;
   }
   .t-cascader .t-radio__content { min-width: 0; }
   .t-cascader .t-radio__title, .t-cascader__filter-result-item {

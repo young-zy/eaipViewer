@@ -30,31 +30,44 @@ export default {
       return reply(400, 'invalid_token')
     }
 
-    const params = new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: token })
+    const params = { secret: env.TURNSTILE_SECRET_KEY.trim(), response: token }
     const ip = request.headers.get('CF-Connecting-IP')
-    if (ip) params.set('remoteip', ip)
+    if (ip) params.remoteip = ip
 
+    let stage = 'timeout'
     try {
+      const signal = AbortSignal.timeout(8000)
+      stage = 'fetch'
       const response = await fetch(siteverify, {
         method: 'POST',
-        body: params,
-        redirect: 'error',
-        signal: AbortSignal.timeout(8000),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+        // Older Workers runtimes reject redirect: 'error'. Never forward the secret.
+        redirect: 'manual',
+        signal,
       })
-      if (!response.ok) return reply(502, 'verification_unavailable')
-      const result = await response.json()
-      if (typeof result?.success !== 'boolean') return reply(502, 'verification_unavailable')
-      if (!result.success) {
-        const codes = result['error-codes'] || []
+      stage = 'response'
+      if (response.status >= 300 && response.status < 400) {
+        console.warn('Unexpected Siteverify redirect', { status: response.status })
+        return reply(502, 'verification_unavailable')
+      }
+      // Siteverify can return useful diagnostics on HTTP errors. Never log tokens or secrets.
+      const result = await response.json().catch(() => null)
+      if (!response.ok || result?.success !== true) {
+        const codes = Array.isArray(result?.['error-codes']) ? result['error-codes'] : []
+        console.warn('Siteverify rejected request', { status: response.status, codes })
         if (codes.includes('invalid-input-secret') || codes.includes('missing-input-secret')) {
           return reply(500, 'configuration_error')
         }
-        if (codes.includes('internal-error')) return reply(502, 'verification_unavailable')
-        return reply(403, codes.includes('timeout-or-duplicate') ? 'expired_or_used' : 'verification_failed')
+        if (response.status >= 500 || codes.includes('internal-error')) return reply(502, 'verification_unavailable')
+        if (codes.includes('timeout-or-duplicate')) return reply(403, 'expired_or_used')
+        if (codes.includes('invalid-input-response')) return reply(403, 'verification_failed')
+        return reply(502, 'verification_unavailable')
       }
-      if (result.hostname !== hostname) return reply(403, 'verification_failed')
+      if (result.hostname !== hostname) return reply(403, 'hostname_mismatch')
       return reply(200)
     } catch (error) {
+      console.warn('Siteverify request failed', { stage, name: error.name })
       if (error.name === 'TimeoutError') return reply(504, 'verification_timeout')
       return reply(502, 'verification_unavailable')
     }

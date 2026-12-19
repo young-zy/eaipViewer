@@ -50,7 +50,7 @@ export function tick() {
     check()
     return
   }
-  if (!current.value || s.checking || !s.ready) return
+  if (!current.value || s.checking || !s.ready || challengeUrl.value) return
   if (!newer.value && validity(current.value, s.now) !== '已到截止日期') return
   const day = Math.floor((s.now + 28800000) / 86400000)
   const token = JSON.stringify([s.selected, s.online, status.value])

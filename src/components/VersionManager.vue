@@ -1,5 +1,5 @@
 <script setup>
-import TurnstileCheck from './TurnstileCheck.vue'
+import VerificationDialog from './VerificationDialog.vue'
 import { computed, ref, watch, shallowRef, shallowReactive } from 'vue'
 import { Button, Checkbox, Dialog, Empty, Input, Switch, Tag } from 'tdesign-vue-next'
 import {
@@ -39,40 +39,9 @@ const cachedOnly = ref(false)
 const filter = ref('')
 const progress = ref('')
 const paused = shallowRef(null)
-const sitekey = import.meta.env.VITE_TURNSTILE_SITE_KEY
-const verified = ref(false)
-const stillBlocked = ref(false)
-let awaitingVerification = false
-watch(challengeUrl, (url, _, onCleanup) => {
-  verified.value = stillBlocked.value = false
-  awaitingVerification = false
-  if (!url) return
-  const retryOnReturn = () => {
-    if (!awaitingVerification || document.hidden || locked.value) return
-    awaitingVerification = false
-    resume()
-  }
-  window.addEventListener('focus', retryOnReturn)
-  document.addEventListener('visibilitychange', retryOnReturn)
-  onCleanup(() => {
-    window.removeEventListener('focus', retryOnReturn)
-    document.removeEventListener('visibilitychange', retryOnReturn)
-  })
-}, { immediate: true })
-const verificationLink = computed(() => {
-  if (!challengeUrl.value) return ''
-  const url = new URL(challengeUrl.value)
-  url.searchParams.set('eaip-verify', '1')
-  return url.href
-})
+const verificationOpen = ref(false)
+watch(challengeUrl, url => { verificationOpen.value = !!url }, { immediate: true })
 const locked = computed(() => !!s.busy || s.checking)
-watch([verified, locked], async ([passed, busy]) => {
-  if (!passed || busy) return
-  verified.value = false
-  awaitingVerification = false
-  await resume()
-  if (challengeUrl.value) stillBlocked.value = true
-})
 const bytes = v => fileIndex(v.files).stats.bytes
 const size = n => n < 1048576 ? Math.ceil(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB'
 const expired = v => validity(v, s.now) === '已到截止日期'
@@ -163,10 +132,9 @@ function downloadAll(v) {
     () => download(v))
 }
 
-async function resume() {
-  if (locked.value) return
-  await check(true)
-  if (challengeUrl.value || !paused.value) return
+// The verification dialog closes before check() finishes persisting the version.
+watch([challengeUrl, locked], async ([challenge, busy]) => {
+  if (challenge || busy || !paused.value) return
   const job = paused.value
   paused.value = null
   if (s.online !== job.version || !online.value) {
@@ -174,7 +142,7 @@ async function resume() {
     return
   }
   await download(online.value, job.items, job.batch)
-}
+})
 
 async function download(v, items, batch = false) {
   if (locked.value || challengeUrl.value || s.online !== v.DataVersion) return
@@ -248,35 +216,21 @@ async function eraseConfirmed(ids) {
 </script>
 
 <template>
+  <VerificationDialog v-if="challengeUrl && verificationOpen" :mobile="mobile" :paused="!!paused"
+                      @defer="verificationOpen = false" />
   <component :is="mobile ? MobilePopup : Dialog" :visible="s.open"
              v-bind="mobile ? { placement: 'bottom', zIndex: 3000 } : {
                width: 'min(880px, 95vw)', header: false, footer: false, closeBtn: false,
-               placement: 'center', closeOnEscKeydown: !confirmation,
+               placement: 'center', closeOnEscKeydown: !confirmation && !verificationOpen,
              }"
              aria-label="离线管理" @close="s.open = false" @visible-change="s.open = $event">
     <div class="manager" :class="{ compact: mobile }">
       <header>
         <strong>离线管理</strong>
-        <UiButton :size="buttonSize" theme="default" :loading="s.checking" :disabled="locked || !!challengeUrl" @click="check()">{{ s.checking ? '检查中…' : '检查更新' }}</UiButton>
+        <UiButton v-if="challengeUrl" :size="buttonSize" theme="primary" @click="verificationOpen = true">安全验证</UiButton>
+        <UiButton v-else :size="buttonSize" theme="default" :loading="s.checking" :disabled="locked" @click="check()">{{ s.checking ? '检查中…' : '检查更新' }}</UiButton>
         <UiButton :size="buttonSize" theme="default" @click="s.open = false">关闭</UiButton>
       </header>
-      <div v-if="challengeUrl" class="verification" role="alert">
-        <b>需要完成 Cloudflare 安全验证</b>
-        <div v-if="stillBlocked">验证后仍无法获取资料，请尝试新窗口验证。</div>
-        <TurnstileCheck v-else-if="sitekey && s.open" :sitekey="sitekey" @verified="verified = true">
-          <template #retry="{ retry }">
-            <UiButton :size="buttonSize" theme="primary" variant="text" @click="retry">重新验证</UiButton>
-          </template>
-        </TurnstileCheck>
-        <div v-else>请在新窗口完成验证，返回后将自动重试。</div>
-        <div class="actions">
-          <a :href="verificationLink" target="_blank" rel="noopener noreferrer" @click="awaitingVerification = true">新窗口验证 ↗</a>
-          <UiButton :size="buttonSize" theme="primary" :disabled="locked" @click="resume">
-            {{ paused ? '验证后继续下载' : '验证后重试' }}
-          </UiButton>
-          <UiButton :size="buttonSize" theme="default" @click="s.open = false">稍后验证</UiButton>
-        </div>
-      </div>
       <section aria-live="polite">
         <div class="summary">
           <span>阅读版本 <b>{{ s.selected || '无' }}</b></span>
@@ -411,9 +365,6 @@ footer > :last-child, .summary small { margin-left: auto; }
 section { max-height: 25dvh; overflow: auto; flex-shrink: 0; }
 .summary { gap: 4px 18px; }
 .summary.auto-cache { gap: 4px 10px; margin: 8px 0; }
-.verification { padding: 10px; background: var(--td-warning-color-light); border-radius: 6px; overflow: auto; flex-shrink: 0; max-height: 55dvh; }
-.verification .actions { margin-top: 8px; }
-.verification a { color: var(--td-brand-color); }
 .notice { margin: 5px 0; }
 .search { flex: 1; min-width: 180px; }
 .browser { flex: 1; overflow: auto; overscroll-behavior: contain; }

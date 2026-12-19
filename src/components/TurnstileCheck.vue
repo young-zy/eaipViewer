@@ -66,8 +66,21 @@ watch([container, attempt], async ([element], _, onCleanup) => {
         cache: 'no-store',
         redirect: 'error',
       })
-      if (!response.ok || (await response.json())?.success !== true) {
-        fail('验证未通过，请重新验证或在新窗口完成验证。')
+      const result = await response.json().catch(() => null)
+      if (!response.ok || result?.success !== true) {
+        const errors = {
+          configuration_error: '验证服务密钥配置异常，请联系管理员。',
+          expired_or_used: '验证已过期或已使用，请重新验证。',
+          verification_failed: '验证令牌无效，请重新验证。',
+          hostname_mismatch: '验证域名与站点不匹配，请联系管理员。',
+          invalid_origin: '验证请求来源与站点不匹配。',
+          verification_timeout: '验证服务响应超时，请稍后重试。',
+          verification_unavailable: '验证服务暂时不可用，请稍后重试或使用新窗口验证。',
+        }
+        const reason = response.headers.get('cf-mitigated') === 'challenge'
+          ? '验证接口被 Cloudflare 拦截，请检查安全规则。'
+          : errors[result?.error] || '验证接口响应异常，请尝试新窗口验证。'
+        fail(reason + '（HTTP ' + response.status + '）')
         return
       }
       if (controller.signal.aborted) return

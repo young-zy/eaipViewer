@@ -1,4 +1,5 @@
 <script setup>
+  import { current, readerUrl } from '@/offline/library.js'
 	import { useContentStore, useLayoutStore, useSettingsStore } from "@/store/index.js";
 	import { uiText } from '@/util/uiText.js'
 	import { watch, ref, computed, onBeforeUnmount } from 'vue'
@@ -22,7 +23,7 @@
 		if (!reader) return
 		const originalName = decodeURIComponent(new URL(pdfSource.value, location.href).pathname.split('/').pop()) || 'document.pdf'
 		const fileName = (contentStore.currentFileName || originalName).trim().replace(/[\\/:*?"<>|]/g, '_') || originalName
-		const dataVersion = window.Customers?.[0]?.DataVersion?.trim().replace(/[\\/:*?"<>|]/g, '_')
+		const dataVersion = current.value?.DataVersion?.trim().replace(/[\\/:*?"<>|]/g, '_')
 		const downloadName = dataVersion ? `${dataVersion}_${fileName}` : fileName
 		try {
 			const blobUrl = URL.createObjectURL(await reader.download())
@@ -38,17 +39,32 @@
 			window.alert(text.value.downloadFailed)
 		}
 	}
-	const pdfSource = computed(() => contentStore.currentType === 'pdf'
-		? import.meta.env.VITE_DATA_BASE_URL + contentStore.currentFilePath : '')
-	const iframeLoading = ref(false)
-	const pdfLoading = ref(false)
-	const load = () => {
-		failed.value = false
-		pdfLoading.value = !!pdfSource.value
-		iframeLoading.value = contentStore.currentType === 'html'
-		iframeURL.value = iframeLoading.value ? import.meta.env.VITE_DATA_BASE_URL + contentStore.currentFilePath : ''
-	}
-	watch(() => contentStore.currentFilePath, load, { immediate: true })
+  const pdfSource = ref('')
+  const iframeLoading = ref(false)
+  const pdfLoading = ref(false)
+  let sequence = 0
+  const load = async () => {
+    const token = ++sequence
+    const path = contentStore.currentFilePath
+    const type = contentStore.currentType
+    failed.value = false
+    iframeURL.value = pdfSource.value = ''
+    pdfLoading.value = !!path && type === 'pdf'
+    iframeLoading.value = !!path && type === 'html'
+    if (!path) return
+    try {
+      const url = await readerUrl(path, type)
+      if (token !== sequence) return
+      if (type === 'pdf') pdfSource.value = url
+      else iframeURL.value = url
+    } catch (e) {
+      if (token !== sequence) return
+      console.warn(e)
+      failed.value = true
+      pdfLoading.value = iframeLoading.value = false
+    }
+  }
+  watch(() => contentStore.currentFilePath, load, { immediate: true })
 
 	watch([pdfScrollArea, pdfSource], async ([container, url], _, onCleanup) => {
 		if (!container || !url) return
@@ -195,6 +211,7 @@
     </div>
     <div v-if="contentStore.currentType === 'html'" class="html-container">
       <iframe
+        v-if="iframeURL"
         :key="iframeURL"
         ref="iframeDom"
         class="iframe"

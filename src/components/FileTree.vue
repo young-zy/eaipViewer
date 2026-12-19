@@ -20,6 +20,7 @@
 	const router = useRouter();
 
 	const expanded = ref([]);
+	const scroll = { type: 'virtual', rowHeight: 34, threshold: 80, bufferSize: 8 }
 
 	const treeInstance = ref(null);
 
@@ -29,7 +30,20 @@
 		if (documentInfo(node.data)) router.push({ name: route.name, params: { id: node.data.id } })
 	}
 
-	watch([data, activeId], async ([, ids]) => {
+	function visibleIndex(tree, rows, id) {
+		let index = 0
+		function visit(nodes) {
+			for (const node of nodes) {
+				if (String(node.id) === id) return true
+				index++
+				if (node.children?.length && tree.getItem(node.id)?.expanded && visit(node.children)) return true
+			}
+			return false
+		}
+		return visit(rows) ? index : -1
+	}
+
+	watch([data, activeId, treeInstance], async ([, ids]) => {
 		await nextTick()
 		const tree = treeInstance.value
 		const id = ids[0]
@@ -37,7 +51,14 @@
 		const parents = tree.getParents(id).map(item => item.data.id)
 		expanded.value = [...new Set([...expanded.value, ...parents])]
 		await nextTick()
-		tree.$el?.querySelector?.('[data-value="' + CSS.escape(id) + '"]')?.scrollIntoView({ block: 'nearest' })
+		const el = tree.$el
+		const target = el?.querySelector?.('[data-value="' + CSS.escape(id) + '"]')
+		if (target) target.scrollIntoView({ block: 'nearest' })
+		else if (!filter.value && el?.classList.contains('t-tree__vscroll')) {
+			// Only rows in the viewport have DOM elements.
+			const index = visibleIndex(tree, data.value, id)
+			if (index >= 0) el.scrollTop = index * scroll.rowHeight
+		}
 	}, { immediate: true, flush: 'post' })
 
 	let filter = ref(null)
@@ -85,6 +106,7 @@
     <t-tree
       ref="treeInstance"
       v-model:expanded="expanded"
+      :scroll="scroll"
       :expand-parent="true"
       :actived="activeId"
       :data="data"
@@ -137,6 +159,8 @@
 	.loading {
 		width: 100%;
 	}
+
+  :deep(.t-tree__item) { height: 34px; box-sizing: border-box; }
 
   :deep(.t-tree__label) {
     overflow: unset !important;

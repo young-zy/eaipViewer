@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
 
 import { defineConfig } from 'vite'
@@ -32,6 +33,17 @@ export default defineConfig({
         rename: { stripBase: folder === 'web/images' ? 3 : 2 },
       })),
     }),
+    {
+      name: 'eaip-offline',
+      apply: 'build',
+      enforce: 'post',
+      generateBundle(_, bundle) {
+        const assets = ['index.html', ...Object.keys(bundle).filter(name => name.startsWith('assets/'))]
+        const worker = readFileSync(new URL('./offline-worker.js', import.meta.url), 'utf8')
+        this.emitFile({ type: 'asset', fileName: 'offline-worker.js', source:
+          'const BUILD_ID=' + Date.now() + ', ASSETS=' + JSON.stringify(assets) + '\n' + worker })
+      },
+    },
     vue(),
     vueDevTools(),
     AutoImport({

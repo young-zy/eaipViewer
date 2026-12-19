@@ -12,7 +12,7 @@ defineOptions({ name: "ViewerAside" })
     class="transition"
     mode="out-in"
   >
-    <FileTree v-if="['AMDT', 'AIP'].includes(route.name)" />
+    <FileTree :key="route.name" v-if="['AMDT', 'AIP'].includes(route.name)" />
     <FileTable v-else-if="['SUPs', 'AICs', 'NOTAM'].includes(route.name)" />
   </Transition>
 </template>

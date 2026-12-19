@@ -3,6 +3,8 @@ import { defineAsyncComponent, onBeforeUnmount, ref, watch, watchEffect } from '
 import { useRoute } from 'vue-router'
 import { useContentStore } from '@/store/index.js'
 import { documentInfo, useCatalog } from '@/store/catalog.js'
+import VersionManager from '@/components/VersionManager.vue'
+import { library, current, init, check, tick } from '@/offline/library.js'
 import { mobileQuery } from '@/util/viewport.js'
 
 const DesktopLayout = defineAsyncComponent(() => import('@/layout/index.vue'))
@@ -13,11 +15,32 @@ const resize = () => { mobile.value = media.matches }
 media.addEventListener('change', resize)
 onBeforeUnmount(() => media.removeEventListener('change', resize))
 
+if (navigator.serviceWorker) {
+  navigator.serviceWorker.register('./offline-worker.js').catch(console.warn)
+}
+init()
+const timer = setInterval(tick, 15000)
+const offline = () => { library.online = ''; tick() }
+const resume = () => {
+  if (!document.hidden && Date.now() - library.checked > 1800000) check()
+  else tick()
+}
+window.addEventListener('online', check)
+window.addEventListener('offline', offline)
+document.addEventListener('visibilitychange', resume)
+onBeforeUnmount(() => {
+  clearInterval(timer)
+  window.removeEventListener('online', check)
+  window.removeEventListener('offline', offline)
+  document.removeEventListener('visibilitychange', resume)
+})
+
 const route = useRoute()
 const catalog = useCatalog()
 const content = useContentStore()
-watch(() => [route.name, route.params.id, mobile.value], ([name, id, small]) => {
-  if (name && (id || !small)) catalog.load(name)
+watch(() => library.selected, () => catalog.reset(), { flush: 'sync' })
+watch(() => [route.name, route.params.id, mobile.value, library.ready, library.selected], ([name, id, small]) => {
+  if (library.ready && name && (id || !small)) catalog.load(name)
 }, { immediate: true })
 
 watchEffect(() => {
@@ -26,27 +49,14 @@ watchEffect(() => {
   else content.setContent('')
 })
 
-const customerInfo = ref(null)
-const script = document.createElement('script')
-script.src = `${import.meta.env.BASE_URL}Data/Customers.js`
-script.onload = () => {
-  customerInfo.value = window.Customers?.[0] ?? null
-  script.remove()
-}
-script.onerror = () => script.remove()
-document.head.appendChild(script)
 </script>
 
 <template>
-  <MobileLayout
-    v-if="mobile"
-    :customer-info="customerInfo"
-  />
-  <DesktopLayout
-    v-else
-    class="layout"
-    :customer-info="customerInfo"
-  />
+  <VersionManager :mobile="mobile" />
+  <template v-if="library.ready" :key="library.selected">
+    <MobileLayout v-if="mobile" :customer-info="current" />
+    <DesktopLayout v-else class="layout" :customer-info="current" />
+  </template>
 </template>
 
 <style scoped>

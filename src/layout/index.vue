@@ -1,4 +1,5 @@
 <script setup>
+import { library, status as versionStatus, dueWithoutUpdate } from '@/offline/library.js'
 // 引入组件库的少量全局样式变量
 import 'tdesign-vue-next/es/style/index.css';
 
@@ -106,6 +107,10 @@ onBeforeUnmount(stopResizing)
         <template
           #operations
         >
+          <button class="offline-button" type="button" @click="library.open = true">
+            <Icon name="cloud-download" size="18px" />
+            离线管理
+          </button>
           <div class="language-picker">
             <t-radio-group
               :value="settingsStore.currentLanguage"
@@ -167,7 +172,7 @@ onBeforeUnmount(stopResizing)
         </t-content>
         <t-footer class="footer">
           <div v-if="customerInfo" class="data-info">
-            {{ customerInfo.DataName }} · {{ customerInfo.DataVersion }} · {{ text.published }}: {{ customerInfo.PublishDate }} · {{ text.effective }}: {{ customerInfo.EffectiveShow }}
+            {{ customerInfo.DataName }} · {{ customerInfo.DataVersion }} · {{ text.published }}: {{ customerInfo.PublishDate }} · <span :class="{ 'version-due': dueWithoutUpdate() }">{{ versionStatus }}</span>
           </div>
           <div>
             Copyright © 2024-{{ new Date().getFullYear() }}. {{ text.copyright }}
@@ -214,8 +219,32 @@ onBeforeUnmount(stopResizing)
 		user-select: none !important;
 		cursor: col-resize !important;
 	}
-	.language-picker {
-		margin-right: 8px;
+	button.offline-button {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		cursor: pointer;
+		font: inherit;
+		font-size: 14px;
+		line-height: 20px;
+		transition: background-color .15s;
+		height: 32px;
+		padding: 0 12px;
+		border-radius: var(--td-radius-default, 4px);
+		font-weight: 500;
+		background-color: var(--td-bg-color-secondarycontainer);
+		color: var(--td-text-color-primary);
+		border: none;
+		&:hover {
+			background-color: var(--td-bg-color-secondarycontainer-hover);
+		}
+		&:active {
+			background-color: var(--td-bg-color-secondarycontainer-active);
+		}
+	}
+	.language-picker, .theme-picker {
+		display: flex;
+		align-items: center;
 	}
 
 	.aside {
@@ -239,8 +268,11 @@ onBeforeUnmount(stopResizing)
 		flex: 1;
 	}
 
-	:deep(.t-menu__operations){
-		min-width: 260px;
+	:deep(.t-menu__operations) {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: max-content;
 	}
 	.footer {
 		display: flex;

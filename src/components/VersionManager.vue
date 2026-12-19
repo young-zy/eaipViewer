@@ -1,4 +1,5 @@
 <script setup>
+import TurnstileCheck from './TurnstileCheck.vue'
 import { computed, ref, watch, shallowRef, shallowReactive } from 'vue'
 import { Button, Checkbox, Dialog, Empty, Input, Switch, Tag } from 'tdesign-vue-next'
 import {
@@ -38,6 +39,26 @@ const cachedOnly = ref(false)
 const filter = ref('')
 const progress = ref('')
 const paused = shallowRef(null)
+const sitekey = import.meta.env.VITE_TURNSTILE_SITE_KEY
+const verified = ref(false)
+const stillBlocked = ref(false)
+let awaitingVerification = false
+watch(challengeUrl, (url, _, onCleanup) => {
+  verified.value = stillBlocked.value = false
+  awaitingVerification = false
+  if (!url) return
+  const retryOnReturn = () => {
+    if (!awaitingVerification || document.hidden || locked.value) return
+    awaitingVerification = false
+    resume()
+  }
+  window.addEventListener('focus', retryOnReturn)
+  document.addEventListener('visibilitychange', retryOnReturn)
+  onCleanup(() => {
+    window.removeEventListener('focus', retryOnReturn)
+    document.removeEventListener('visibilitychange', retryOnReturn)
+  })
+}, { immediate: true })
 const verificationLink = computed(() => {
   if (!challengeUrl.value) return ''
   const url = new URL(challengeUrl.value)
@@ -45,6 +66,13 @@ const verificationLink = computed(() => {
   return url.href
 })
 const locked = computed(() => !!s.busy || s.checking)
+watch([verified, locked], async ([passed, busy]) => {
+  if (!passed || busy) return
+  verified.value = false
+  awaitingVerification = false
+  await resume()
+  if (challengeUrl.value) stillBlocked.value = true
+})
 const bytes = v => fileIndex(v.files).stats.bytes
 const size = n => n < 1048576 ? Math.ceil(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB'
 const expired = v => validity(v, s.now) === '已到截止日期'
@@ -234,9 +262,15 @@ async function eraseConfirmed(ids) {
       </header>
       <div v-if="challengeUrl" class="verification" role="alert">
         <b>需要完成 Cloudflare 安全验证</b>
-        <div>请在新页面完成验证，然后返回此处重试。已缓存的资料仍可阅读。</div>
+        <div v-if="stillBlocked">验证后仍无法获取资料，请尝试新窗口验证。</div>
+        <TurnstileCheck v-else-if="sitekey && s.open" :sitekey="sitekey" @verified="verified = true">
+          <template #retry="{ retry }">
+            <UiButton :size="buttonSize" theme="primary" variant="text" @click="retry">重新验证</UiButton>
+          </template>
+        </TurnstileCheck>
+        <div v-else>请在新窗口完成验证，返回后将自动重试。</div>
         <div class="actions">
-          <a :href="verificationLink" target="_blank" rel="noopener noreferrer">前往验证 ↗</a>
+          <a :href="verificationLink" target="_blank" rel="noopener noreferrer" @click="awaitingVerification = true">新窗口验证 ↗</a>
           <UiButton :size="buttonSize" theme="primary" :disabled="locked" @click="resume">
             {{ paused ? '验证后继续下载' : '验证后重试' }}
           </UiButton>
@@ -377,7 +411,7 @@ footer > :last-child, .summary small { margin-left: auto; }
 section { max-height: 25dvh; overflow: auto; flex-shrink: 0; }
 .summary { gap: 4px 18px; }
 .summary.auto-cache { gap: 4px 10px; margin: 8px 0; }
-.verification { padding: 10px; background: var(--td-warning-color-light); border-radius: 6px; }
+.verification { padding: 10px; background: var(--td-warning-color-light); border-radius: 6px; overflow: auto; flex-shrink: 0; max-height: 55dvh; }
 .verification .actions { margin-top: 8px; }
 .verification a { color: var(--td-brand-color); }
 .notice { margin: 5px 0; }

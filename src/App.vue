@@ -63,9 +63,15 @@ onBeforeUnmount(() => {
 const route = useRoute()
 const catalog = useCatalog()
 const content = useContentStore()
+let openedForVerification = false
 watch(challengeUrl, url => {
-  if (url) library.open = true
-  else if (library.ready && route.name) {
+  if (url) {
+    openedForVerification = !library.open && !library.busy
+    library.open = true
+    return
+  }
+  if (openedForVerification) library.open = false
+  if (library.ready && route.name) {
     catalog.reset()
     catalog.load(route.name)
   }

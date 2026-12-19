@@ -1,7 +1,7 @@
 import { updateFile } from './treeIndex.js'
 import { reactive, computed, toRaw } from 'vue'
 import { parseCustomer, compareVersions, notice, validity } from './version.js'
-import { source, customerUrl, absolute, key, cacheName, network, db, dependencies, localUrl } from './storage.js'
+import { source, customerUrl, absolute, key, cacheName, network, db, dependencies, localUrl, challengeUrl, ChallengeError } from './storage.js'
 
 export const library = reactive({
   versions: [], selected: '', online: '', checked: 0, now: Date.now(), ready: false,
@@ -39,7 +39,7 @@ function persist(v) {
   delete record.catalogs
   return db('versions', 'put', record, key(v.DataVersion))
 }
-const latest = async () => parseCustomer(await (await network(customerUrl, 8000)).text())
+const latest = async retry => parseCustomer(await (await network(customerUrl, 8000, retry)).text())
 
 export function tick() {
   const previous = s.now
@@ -61,13 +61,14 @@ export function tick() {
   }
 }
 
-export async function check() {
-  if (s.checking) return
+export async function check(retry = false) {
+  if (s.checking || (challengeUrl.value && retry !== true)) return
   s.checking = true
   s.now = Date.now()
   s.error = ''
   try {
-    const info = await latest()
+    const info = await latest(retry === true)
+    if (retry === true) challengeUrl.value = ''
     s.online = s.last = info.DataVersion
     s.checked = Date.now()
     let version = s.versions.find(v => v.DataVersion === s.online)
@@ -85,7 +86,7 @@ export async function check() {
     }
   } catch (e) {
     s.online = ''
-    s.error = '检查失败，保留本地资料。' + e.message
+    s.error = e instanceof ChallengeError ? '' : '检查失败，保留本地资料。' + e.message
   } finally {
     s.checking = false
     tick()
@@ -158,7 +159,7 @@ export async function rowsFor(file, v = current.value) {
       v.catalogs[file] = rows
       await db('catalogs', 'put', toRaw(v.catalogs), key(v.DataVersion)).catch(console.warn)
       return structuredClone(rows)
-    } catch (e) { if (!snapshot) throw e }
+    } catch (e) { if (!snapshot || (s.busy && e instanceof ChallengeError)) throw e }
   }
   if (!snapshot) throw Error('本版本未缓存该目录')
   return JSON.parse(JSON.stringify(snapshot))
@@ -193,7 +194,7 @@ async function cacheFile(v, path, type, refresh) {
         : null
       staged.push({ resource, blob, etag, modified, hash })
     } catch (e) {
-      if (resource === url || old && v.files[url]?.complete) throw e
+      if (e instanceof ChallengeError || resource === url || old && v.files[url]?.complete) throw e
       complete = false
     }
   }

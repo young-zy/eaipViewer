@@ -5,6 +5,7 @@ import { useContentStore } from '@/store/index.js'
 import { documentInfo, useCatalog } from '@/store/catalog.js'
 import VersionManager from '@/components/VersionManager.vue'
 import { library, current, init, check, tick } from '@/offline/library.js'
+import { challengeUrl, reportChallenge } from '@/offline/storage.js'
 import { mobileQuery } from '@/util/viewport.js'
 
 const DesktopLayout = defineAsyncComponent(() => import('@/layout/index.vue'))
@@ -16,7 +17,14 @@ media.addEventListener('change', resize)
 onBeforeUnmount(() => media.removeEventListener('change', resize))
 
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.register('./offline-worker.js').catch(console.warn)
+  const register = () => navigator.serviceWorker.register('./offline-worker.js').catch(console.warn)
+  const onMessage = ({ data }) => {
+    if (data?.type === 'eaip-challenge') reportChallenge(data.url)
+  }
+  navigator.serviceWorker.addEventListener('message', onMessage)
+  onBeforeUnmount(() => navigator.serviceWorker.removeEventListener('message', onMessage))
+  register()
+  watch(challengeUrl, url => { if (!url) register() })
 }
 init()
 const timer = setInterval(tick, 15000)
@@ -38,6 +46,13 @@ onBeforeUnmount(() => {
 const route = useRoute()
 const catalog = useCatalog()
 const content = useContentStore()
+watch(challengeUrl, url => {
+  if (url) library.open = true
+  else if (library.ready && route.name) {
+    catalog.reset()
+    catalog.load(route.name)
+  }
+})
 watch(() => library.selected, () => catalog.reset(), { flush: 'sync' })
 watch(() => [route.name, route.params.id, mobile.value, library.ready, library.selected], ([name, id, small]) => {
   if (library.ready && name && (id || !small)) catalog.load(name)

@@ -63,15 +63,8 @@ onBeforeUnmount(() => {
 const route = useRoute()
 const catalog = useCatalog()
 const content = useContentStore()
-let openedForVerification = false
 watch(challengeUrl, url => {
-  if (url) {
-    openedForVerification = !library.open && !library.busy
-    library.open = true
-    return
-  }
-  if (openedForVerification) library.open = false
-  if (library.ready && route.name) {
+  if (!url && library.ready && route.name) {
     catalog.reset()
     catalog.load(route.name)
   }
@@ -91,9 +84,18 @@ watchEffect(() => {
 
 <template>
   <VersionManager :mobile="mobile" />
-  <template v-if="library.ready" :key="library.selected">
-    <MobileLayout v-if="mobile" :customer-info="current" />
-    <DesktopLayout v-else class="layout" :customer-info="current" />
+  <template v-if="library.ready">
+    <MobileLayout
+      v-if="mobile"
+      :key="`mobile-${library.selected}`"
+      :customer-info="current"
+    />
+    <DesktopLayout
+      v-else
+      :key="`desktop-${library.selected}`"
+      class="layout"
+      :customer-info="current"
+    />
   </template>
 </template>
 

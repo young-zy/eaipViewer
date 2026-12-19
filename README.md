@@ -56,6 +56,12 @@ npm run preview
 | [offline-worker.js](offline-worker.js) | 浏览器 Service Worker。Vite 在构建时注入版本号和资源列表，发布 `dist/offline-worker.js`。 |
 | [workers/turnstile-worker.js](workers/turnstile-worker.js) | 可选的 Cloudflare Worker，负责服务端验证。独立部署到 Cloudflare Workers，不随 `dist/` 发布。 |
 
+### 网站更新提示
+
+生产版通过 Service Worker 检查网站构建版本，独立于 `Customers.js` 的资料版本。页面在前台时每 30 分钟检查一次，回到前台或恢复联网时也会检查，间隔至少 1 分钟。新版资源安装完成后会提示刷新，下载、离线管理或安全验证期间会推迟提示。
+
+选择「立即刷新」会启用新版并重新加载当前页面，已下载的资料会保留。选择「暂不刷新」后，当前页面不再提示同一构建。部署时请确保 CDN 不会长期缓存旧的 `offline-worker.js` 和首页。
+
 ## Cloudflare Turnstile（可选）
 
 当资料请求返回 `cf-mitigated: challenge` 时，应用暂停下载并显示验证入口。完成验证后会重新检查线上版本。同一版本可继续下载，版本变化则停止旧任务。验证期间请保留原页面，待恢复的任务只保存在内存中。

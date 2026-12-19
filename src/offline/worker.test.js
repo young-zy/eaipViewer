@@ -10,11 +10,13 @@ function worker(fetch, cached) {
   const events = {}
   const writes = []
   const messages = []
+  let activations = 0
   const client = { id: 'viewer', url: scope, postMessage: message => messages.push(message) }
   runInNewContext(script, {
     URL, Response, fetch, AbortController, setTimeout, clearTimeout,
     location: new URL(scope), BUILD_ID: 'test', ASSETS: ['index.html', 'app.js'],
     self: {
+      skipWaiting: async () => { activations++ },
       registration: { scope },
       clients: { get: async () => client, matchAll: async () => [client] },
       addEventListener: (name, callback) => { events[name] = callback },
@@ -24,8 +26,22 @@ function worker(fetch, cached) {
       open: async () => ({ match: async () => cached, put: key => writes.push(key) }),
     },
   })
-  return { events, writes, messages }
+  return { events, writes, messages, activations: () => activations }
 }
+
+test('only explicit activation of the matching website build skips waiting', async () => {
+  const { events, activations } = worker()
+  let reply
+  events.message({ data: { type: 'eaip-build-query' }, source: { postMessage: data => { reply = data } } })
+  assert.equal(reply.type, 'eaip-build')
+  assert.equal(reply.id, 'test')
+  events.message({ data: { type: 'eaip-activate', id: 'old' } })
+  assert.equal(activations(), 0)
+  let done
+  events.message({ data: { type: 'eaip-activate', id: reply.id }, waitUntil: task => { done = task } })
+  await done
+  assert.equal(activations(), 1)
+})
 
 test('cached entry exposes challenges, loads the verified page and still works offline', async () => {
   const { events, writes } = worker((request, options) => {

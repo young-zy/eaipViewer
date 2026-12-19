@@ -221,7 +221,9 @@ export function saveFile(v, path, type, refresh = false) {
   return pending.get(id)
 }
 
-export async function readerUrl(path, type) {
+// HTML needs the worker to resolve relative assets against the selected version.
+// A cached PDF is self-contained and can be opened before clients.claim().
+export async function readerSource(path, type) {
   const v = current.value
   const url = absolute(path)
   if (!v || !s.supported) {
@@ -229,26 +231,24 @@ export async function readerUrl(path, type) {
     return url
   }
   if (new URL(url).origin !== location.origin) throw Error('仅支持同源离线文档')
-  if (!s.autoCache) {
-    const cached = await caches.match(url, { cacheName: cacheName(v.DataVersion) })
-    if (cached && navigator.serviceWorker.controller && (v.files[url]?.complete || s.online !== v.DataVersion)) {
-      return localUrl(v.DataVersion, url)
-    }
-    if (s.online !== v.DataVersion) throw Error('当前版本未缓存该文件，无法在线补充历史资料')
-    return url
-  }
-  try { await saveFile(v, path, type) }
-  catch (e) {
-    s.error = e.message
-    if (!s.versions.includes(v)) throw e
-    if (!(await caches.match(url, { cacheName: cacheName(v.DataVersion) }))) {
-      if (s.online === v.DataVersion && e.name === 'QuotaExceededError') return url
-      throw e
+  let saveError
+  if (s.autoCache) {
+    try { await saveFile(v, path, type) }
+    catch (e) {
+      if (!s.versions.includes(v)) throw e
+      saveError = e
     }
   }
-  if (!navigator.serviceWorker.controller) {
-    if (s.online === v.DataVersion) return url
-    throw Error('离线服务尚未就绪')
+  const cached = await caches.match(url, { cacheName: cacheName(v.DataVersion) })
+  const online = s.online === v.DataVersion && navigator.onLine && !challengeUrl.value
+  if (cached && (s.autoCache || v.files[url]?.complete || !online)) {
+    if (navigator.serviceWorker.controller) return localUrl(v.DataVersion, url)
+    if (type === 'pdf') return cached.blob()
+    if (!online) return null
+  } else if (saveError) {
+    s.error = saveError.message
+    if (!online || saveError.name !== 'QuotaExceededError') throw saveError
   }
-  return localUrl(v.DataVersion, url)
+  if (!online) throw Error('当前版本未缓存该文件，无法在线补充历史资料')
+  return url
 }

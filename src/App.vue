@@ -1,9 +1,10 @@
 <script setup>
-import { defineAsyncComponent, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
+import { defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 import { useContentStore } from '@/store/index.js'
 import { documentInfo, useCatalog } from '@/store/catalog.js'
 import VersionManager from '@/components/VersionManager.vue'
+import AppUpdateDialog from '@/components/AppUpdateDialog.vue'
 import { library, current, init, check, tick } from '@/offline/library.js'
 import { challengeUrl, reportChallenge } from '@/offline/storage.js'
 import { mobileQuery } from '@/util/viewport.js'
@@ -16,12 +17,14 @@ const resize = () => { mobile.value = media.matches }
 media.addEventListener('change', resize)
 onBeforeUnmount(() => media.removeEventListener('change', resize))
 
+const production = import.meta.env.PROD
+const registration = shallowRef(null)
 if (navigator.serviceWorker) {
   const script = new URL('./offline-worker.js', document.baseURI)
   if (import.meta.env.PROD) script.searchParams.set('v', __EAIP_BUILD_ID__)
   async function register() {
     try {
-      await navigator.serviceWorker.register(script.href, { updateViaCache: 'none' })
+      registration.value = await navigator.serviceWorker.register(script.href, { updateViaCache: 'none' })
     } catch (error) {
       // Registration hides the response headers. Probe only on failure.
       if (navigator.onLine && !challengeUrl.value) {
@@ -41,6 +44,11 @@ if (navigator.serviceWorker) {
   navigator.serviceWorker.addEventListener('message', onMessage)
   onBeforeUnmount(() => navigator.serviceWorker.removeEventListener('message', onMessage))
   register()
+  const reconnect = () => {
+    if (!navigator.serviceWorker.controller && !challengeUrl.value) register()
+  }
+  window.addEventListener('online', reconnect)
+  onBeforeUnmount(() => window.removeEventListener('online', reconnect))
   watch(challengeUrl, url => { if (!url) register() })
 }
 init()
@@ -83,6 +91,7 @@ watchEffect(() => {
 </script>
 
 <template>
+  <AppUpdateDialog v-if="registration && production" :registration="registration" :mobile="mobile" />
   <VersionManager :mobile="mobile" />
   <template v-if="library.ready">
     <MobileLayout

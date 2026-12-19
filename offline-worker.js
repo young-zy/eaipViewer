@@ -30,6 +30,15 @@ async function installShell() {
 self.addEventListener('install', event => {
   if (shell) event.waitUntil(installShell())
 })
+self.addEventListener('message', event => {
+  if (!shell) return
+  if (event.data?.type === 'eaip-build-query') {
+    event.source?.postMessage({ type: 'eaip-build', id: BUILD_ID })
+  }
+  if (event.data?.type === 'eaip-activate' && event.data.id === BUILD_ID) {
+    event.waitUntil(self.skipWaiting())
+  }
+})
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     for (const name of shell ? await caches.keys() : []) {

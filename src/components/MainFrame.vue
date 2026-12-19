@@ -1,5 +1,5 @@
 <script setup>
-  import { current, readerUrl } from '@/offline/library.js'
+  import { current, readerSource } from '@/offline/library.js'
 	import { useContentStore, useLayoutStore, useSettingsStore } from "@/store/index.js";
 	import { uiText } from '@/util/uiText.js'
 	import { watch, ref, computed, onBeforeUnmount } from 'vue'
@@ -21,7 +21,7 @@
 	const autoScale = () => reader?.fit()
 	const downloadPdf = async () => {
 		if (!reader) return
-		const originalName = decodeURIComponent(new URL(pdfSource.value, location.href).pathname.split('/').pop()) || 'document.pdf'
+		const originalName = decodeURIComponent(new URL(contentStore.currentFilePath, location.href).pathname.split('/').pop()) || 'document.pdf'
 		const fileName = (contentStore.currentFileName || originalName).trim().replace(/[\\/:*?"<>|]/g, '_') || originalName
 		const dataVersion = current.value?.DataVersion?.trim().replace(/[\\/:*?"<>|]/g, '_')
 		const downloadName = dataVersion ? `${dataVersion}_${fileName}` : fileName
@@ -42,21 +42,32 @@
   const pdfSource = ref('')
   const iframeLoading = ref(false)
   const pdfLoading = ref(false)
+  const waitingForWorker = ref(false)
+  function releasePdf() {
+    if (pdfSource.value.startsWith('blob:')) URL.revokeObjectURL(pdfSource.value)
+  }
   let sequence = 0
   const load = async () => {
     const token = ++sequence
     const path = contentStore.currentFilePath
     const type = contentStore.currentType
     failed.value = false
+    waitingForWorker.value = false
+    releasePdf()
     iframeURL.value = pdfSource.value = ''
     pdfLoading.value = !!path && type === 'pdf'
     iframeLoading.value = !!path && type === 'html'
     if (!path) return
     try {
-      const url = await readerUrl(path, type)
+      const source = await readerSource(path, type)
       if (token !== sequence) return
-      if (type === 'pdf') pdfSource.value = url
-      else iframeURL.value = url
+      if (source === null) {
+        iframeLoading.value = false
+        waitingForWorker.value = true
+        if (navigator.serviceWorker.controller) return load()
+      } else if (type === 'pdf') {
+        pdfSource.value = source instanceof Blob ? URL.createObjectURL(source) : source
+      } else iframeURL.value = source
     } catch (e) {
       if (token !== sequence) return
       console.warn(e)
@@ -64,6 +75,15 @@
       pdfLoading.value = iframeLoading.value = false
     }
   }
+  const retryWaitingFile = () => {
+    if (waitingForWorker.value && navigator.serviceWorker.controller) load()
+  }
+  navigator.serviceWorker?.addEventListener('controllerchange', retryWaitingFile)
+  onBeforeUnmount(() => {
+    sequence++
+    navigator.serviceWorker?.removeEventListener('controllerchange', retryWaitingFile)
+    releasePdf()
+  })
   watch(() => contentStore.currentFilePath, load, { immediate: true })
 
 	watch([pdfScrollArea, pdfSource], async ([container, url], _, onCleanup) => {
@@ -167,12 +187,13 @@
 </script>
 
 <template>
-  <button v-if="failed" @click="load">{{ text.failed }} · {{ text.retry }}</button>
+  <button v-if="waitingForWorker" @click="load">{{ text.waitingForWorker }} · {{ text.retry }}</button>
+  <button v-else-if="failed" @click="load">{{ text.failed }} · {{ text.retry }}</button>
   <slot v-else-if="loading" name="loading">
     <t-loading class="loading" :text="text.loading" size="medium" />
   </slot>
   <div
-    v-show="!loading && !failed"
+    v-show="!loading && !failed && !waitingForWorker"
     class="main-frame"
     :class="{
       'mobile-frame': mobile,

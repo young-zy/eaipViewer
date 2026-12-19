@@ -135,11 +135,14 @@ self.addEventListener('fetch', event => {
     if (shell && request.cache !== 'no-store' && (asset || pdf)) {
       try {
         cache = await caches.open(shell)
-        const hit = await cache.match(request)
+        // installShell stores hashed assets by URL. Vite's crossorigin preloads
+        // add Origin, which otherwise misses R2 responses with Vary: Origin.
+        const key = asset ? url.href : request
+        const hit = await cache.match(key)
         if (validAsset(url.pathname, hit)) return hit
         if (asset) {
           for (const cacheName of await olderShells()) {
-            const prior = await caches.match(request, { cacheName })
+            const prior = await caches.match(key, { cacheName })
             if (validAsset(url.pathname, prior)) return prior
           }
         }

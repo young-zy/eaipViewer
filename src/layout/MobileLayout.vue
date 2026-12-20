@@ -9,7 +9,7 @@ import {
 import 'tdesign-mobile-vue/es/style/index.css'
 import en from 'tdesign-mobile-vue/es/locale/en_US.mjs'
 import cn from 'tdesign-mobile-vue/es/locale/zh_CN.mjs'
-import { Icon } from 'tdesign-icons-vue-next'
+import { CloudDownloadIcon, DownloadIcon, EllipsisIcon, FileIcon, FolderOpenIcon, MoonIcon, SunnyIcon } from 'tdesign-icons-vue-next'
 
 import FileCascader from '@/components/FileCascader.vue'
 import { useContentStore, useSettingsStore } from '@/store/index.js'
@@ -67,7 +67,7 @@ function openCatalogOnTap(event) {
               @touchend="openCatalogOnTap"
               @click="showFiles = true"
             >
-              <Icon name="folder-open" />
+              <FolderOpenIcon />
             </button>
           </template>
           <template #right>
@@ -75,13 +75,14 @@ function openCatalogOnTap(event) {
               :aria-label="text.theme"
               @click="settings.setTheme(dark ? 'light' : 'dark')"
             >
-              <Icon :name="dark ? 'sunny' : 'moon'" />
+              <SunnyIcon v-if="dark" />
+              <MoonIcon v-else />
             </button>
             <button
               :aria-label="text.more"
               @click="showMore = true"
             >
-              <Icon name="ellipsis" />
+              <EllipsisIcon />
             </button>
           </template>
         </MobileNavbar>
@@ -99,10 +100,7 @@ function openCatalogOnTap(event) {
           :description="status === 'error' ? text.failed : status ? text.missing : text.choose"
         >
           <template #icon>
-            <Icon
-              name="file"
-              size="60px"
-            />
+            <FileIcon size="60px" />
           </template>
           <template #action>
             <MobileButton
@@ -154,7 +152,7 @@ function openCatalogOnTap(event) {
                 :aria-label="text.downloadPdf"
                 @click="download"
               >
-                <Icon name="download" />
+                <DownloadIcon />
               </button>
             </div>
           </template>
@@ -172,7 +170,7 @@ function openCatalogOnTap(event) {
             variant="outline"
             @click="showMore = false; library.open = true"
           >
-            <template #icon><Icon name="cloud-download" /></template>
+            <template #icon><CloudDownloadIcon /></template>
             {{ chinese ? '离线管理' : 'Offline management' }}
           </MobileButton>
           <MobileButton

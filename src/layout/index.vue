@@ -8,7 +8,7 @@ import 'tdesign-site-components/lib/styles/style.css';
 import 'tdesign-site-components/lib/styles/prism-theme.less';
 import 'tdesign-site-components/lib/styles/prism-theme-dark.less';
 defineOptions({ name: "ViewerLayout" })
-import { Icon } from "tdesign-icons-vue-next";
+import { CloudDownloadIcon, LogoGithubFilledIcon, MoonFilledIcon, SunnyFilledIcon } from "tdesign-icons-vue-next";
 import { useLayoutStore, useSettingsStore } from "@/store/index.js"
 import { uiText } from '@/util/uiText.js'
 import { computed, onBeforeUnmount } from "vue"
@@ -108,7 +108,7 @@ onBeforeUnmount(stopResizing)
           #operations
         >
           <button class="offline-button" type="button" @click="library.open = true">
-            <Icon name="cloud-download" size="18px" />
+            <CloudDownloadIcon size="18px" />
             离线管理
           </button>
           <div class="language-picker">
@@ -134,15 +134,13 @@ onBeforeUnmount(stopResizing)
               @change="themeChange"
             >
               <t-radio-button value="light">
-                <icon
-                  name="sunny-filled"
+                <SunnyFilledIcon
                   size="medium"
                   :color="settingsStore.currentTheme === 'light' ? 'rgb(255, 189, 46)' : null"
                 />
               </t-radio-button>
               <t-radio-button value="dark">
-                <icon
-                  name="moon-filled"
+                <MoonFilledIcon
                   size="medium"
                   :color="settingsStore.currentTheme === 'dark' ? 'white' : null"
                 />
@@ -179,10 +177,9 @@ onBeforeUnmount(stopResizing)
           </div>
           <div class="source-link">
             {{ text.source }}
-            <Icon
+            <LogoGithubFilledIcon
               size="16px"
               class="github-icon"
-              name="logo-github-filled"
               @click="jumpToGithub"
             />
           </div>

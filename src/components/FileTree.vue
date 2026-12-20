@@ -10,7 +10,7 @@
 	const filterStr = ref("");
 
 	const catalog = useCatalog()
-	const data = computed(() => catalog.data[route.name]?.rows ?? [])
+	const data = computed(() => catalog.visibleRows(route.name) ?? [])
 
 	const settingsStore = useSettingsStore()
 	const text = computed(() => uiText[settingsStore.currentLanguage])
@@ -114,8 +114,8 @@
       :keys="{ value: 'id' }"
       :expand-level="1"
       :line="true"
-      :max-height="'calc(calc(100vh - 58px) - 32px)'"
-      :height="'calc(100vh - 58px)'"
+      :max-height="'calc(100vh - 124px)'"
+      :height="'calc(100vh - 92px)'"
       :filter="filter"
       :allow-fold-node-on-filter="true"
       class="tree"

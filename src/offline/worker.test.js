@@ -135,6 +135,20 @@ test('PDF.js fetch survives a full or inaccessible cache', async () => {
   }
 })
 
+test('crossorigin PDF viewer preloads match URL-only precache entries with Vary: Origin', async () => {
+  for (const [file, mime] of [['pdfViewer-123.css', 'text/css'], ['pdfViewer-123.js', 'text/javascript']]) {
+    const url = scope + 'assets/' + file
+    const cached = new Response('cached', { headers: { 'Content-Type': mime, Vary: 'Origin' } })
+    const { events } = worker(() => { throw Error('offline') }, null, {
+      open: async () => ({ match: key => key === url ? cached : undefined }),
+    })
+    let result
+    const request = new Request(url, { headers: { Origin: new URL(scope).origin } })
+    events.fetch({ request, respondWith: promise => { result = promise } })
+    assert.equal(await (await result).text(), 'cached')
+  }
+})
+
 test('previous website chunks remain available to an old tab without using document caches', async () => {
   const prefix = 'eaip-app-' + scope + '-'
   const deleted = []

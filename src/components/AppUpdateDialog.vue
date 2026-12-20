@@ -6,11 +6,20 @@ import { useSettingsStore } from '@/store/index.js'
 import { library } from '@/offline/library.js'
 import { challengeUrl } from '@/offline/storage.js'
 
-const props = defineProps({ registration: Object, mobile: Boolean })
+const props = defineProps({
+  registration: { type: Object, required: true },
+  mobile: Boolean,
+})
 const emit = defineEmits(['update'])
 const settings = useSettingsStore()
 const english = computed(() => settings.currentLanguage === 'en')
-const available = ref(0)
+const activeBuild = ref(0)
+const waitingBuild = ref(0)
+// Network-first navigation can load the new page before the new worker takes control.
+const available = computed(() => {
+  if (waitingBuild.value >= __EAIP_BUILD_ID__ && waitingBuild.value > activeBuild.value) return waitingBuild.value
+  return activeBuild.value > __EAIP_BUILD_ID__ ? activeBuild.value : 0
+})
 const dismissed = ref(0)
 const visible = computed(() => available.value > dismissed.value && !library.busy &&
   !library.open && !challengeUrl.value && library.ready)
@@ -22,23 +31,23 @@ const message = computed(() => timeout.value
   ? 'Refresh to use the new version. Your downloaded documents will be kept.'
   : '刷新页面即可使用新版网站，已下载的资料会保留。')
 
-const activating = ref(false)
+const activating = ref(0)
 let activationTimer
 function stopActivation() {
   clearTimeout(activationTimer)
-  activating.value = false
+  activating.value = 0
 }
 onBeforeUnmount(stopActivation)
 function refresh() {
   if (!visible.value || activating.value) return
   const waiting = props.registration.waiting
-  activating.value = true
+  activating.value = available.value
   timeout.value = false
   activationTimer = setTimeout(() => {
     stopActivation()
     timeout.value = true
   }, 10000)
-  if (waiting) waiting.postMessage({ type: 'eaip-activate', id: available.value })
+  if (waiting && waitingBuild.value === activating.value) waiting.postMessage({ type: 'eaip-activate', id: activating.value })
   else navigator.serviceWorker.controller?.postMessage({ type: 'eaip-build-query' })
 }
 function dismiss() {
@@ -51,34 +60,46 @@ watch(() => props.registration, (registration, _, onCleanup) => {
   const options = { signal: events.signal }
   const sw = navigator.serviceWorker
   function inspect(worker) {
+    if (worker?.state === 'redundant') return
     worker?.postMessage({ type: 'eaip-build-query', pageBuild: worker === sw.controller ? __EAIP_BUILD_ID__ : undefined })
+  }
+  function inspectWaiting() {
+    if (!registration.waiting) waitingBuild.value = 0
+    else if (registration.active) inspect(registration.waiting)
   }
   function installing() {
     const worker = registration.installing
     worker?.addEventListener('statechange', () => {
-      if (worker.state === 'installed') inspect(worker)
+      if (worker.state === 'installed' || worker.state === 'redundant') inspectWaiting()
     }, options)
   }
   sw.addEventListener('message', ({ data, source }) => {
     if (data?.type !== 'eaip-build' || !Number.isSafeInteger(data.id)) return
-    if (source !== registration.waiting && source !== sw.controller) return
-    if (data.id > __EAIP_BUILD_ID__) available.value = Math.max(available.value, data.id)
-    if (activating.value && source === sw.controller && data.id === available.value) {
+    if (source === registration.waiting && registration.active) {
+      waitingBuild.value = data.id
+      return
+    }
+    if (source !== sw.controller) return
+    activeBuild.value = data.id
+    if (activating.value === data.id) {
       stopActivation()
-      if (visible.value) location.reload()
+      if (!library.busy && !library.open && !challengeUrl.value) location.reload()
     }
   }, options)
   sw.addEventListener('controllerchange', () => {
+    inspectWaiting()
     inspect(sw.controller)
   }, options)
   registration.addEventListener('updatefound', installing, options)
   installing()
-  inspect(registration.waiting)
+  inspectWaiting()
   inspect(sw.controller)
 
   let lastCheck = Date.now()
   async function check() {
-    if (document.hidden || !navigator.onLine || challengeUrl.value || registration.installing) return
+    if (document.hidden) return
+    inspectWaiting()
+    if (!navigator.onLine || challengeUrl.value || registration.installing) return
     if (Date.now() - lastCheck < 60000) return
     lastCheck = Date.now()
     try {
@@ -96,6 +117,8 @@ watch(() => props.registration, (registration, _, onCleanup) => {
     }
   }
   const timer = setInterval(check, 30 * 60 * 1000)
+  window.addEventListener('focus', inspectWaiting, options)
+  window.addEventListener('pageshow', inspectWaiting, options)
   document.addEventListener('visibilitychange', check, options)
   window.addEventListener('online', check, options)
   onCleanup(() => {

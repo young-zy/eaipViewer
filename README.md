@@ -44,8 +44,10 @@ npm run dev
 Vite 会将 `public/` 下的全部内容复制到 `dist/`。如果资料单独部署，请在构建前将本地测试资料移出 `public/`，避免覆盖线上版本。此时本地预览需另行提供 `/Data/`。
 
 ```sh
-node --test src/offline/*.test.js
+npm run lint
+npm test
 npm run build
+npm run check:dist
 npm run preview
 ```
 
@@ -57,6 +59,19 @@ npm run preview
 | --- | --- |
 | [offline-worker.js](offline-worker.js) | 浏览器 Service Worker。Vite 在构建时注入版本号和资源列表，发布 `dist/offline-worker.js`。 |
 | [workers/turnstile-worker.js](workers/turnstile-worker.js) | 可选的 Cloudflare Worker，负责服务端验证。独立部署到 Cloudflare Workers，不随 `dist/` 发布。 |
+
+### 持续集成与离线测试
+
+[GitHub Actions](.github/workflows/build.yml) 在推送到 `main`、向 `main` 提交拉取请求或手动触发时运行。流程依次执行 ESLint、单元测试、生产构建、构建产物校验和 Chromium 离线测试。全部通过后上传 `dist`，保留 14 天。网站和 Cloudflare Worker 仍需手动部署。
+
+本地完成生产构建后，可运行以下命令复现浏览器测试。测试使用模拟目录和生成的 PDF，检查带有 `Vary: Origin` 响应头时的断网首次阅读和刷新。
+
+```sh
+npx playwright-core install --only-shell chromium
+npm run test:offline
+```
+
+如已安装 Edge，可在 PowerShell 中执行 `$env:PLAYWRIGHT_CHANNEL = 'msedge'`，然后直接运行 `npm run test:offline`。
 
 ### 网站更新提示
 

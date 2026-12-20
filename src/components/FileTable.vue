@@ -10,7 +10,7 @@
 	const router = useRouter()
 
 	const catalog = useCatalog()
-	const data = computed(() => catalog.data[route.name]?.rows ?? [])
+	const data = computed(() => catalog.visibleRows(route.name) ?? [])
 
 	const settingsStore = useSettingsStore()
 	const text = computed(() => uiText[settingsStore.currentLanguage])
@@ -87,7 +87,7 @@
     :data="data"
     :foot-data="[{}]"
     :columns="columns"
-    :max-height="'calc(100vh - 57px)'"
+    :max-height="'calc(100vh - 91px)'"
     :select-on-row-click="true"
     :active-row-type="'single'"
     :border="false"
@@ -105,7 +105,7 @@
 
 <style scoped>
 	.table {
-		min-height: calc(100vh - 132px);
+		min-height: calc(100vh - 166px);
 		width: 100%;
 	}
 

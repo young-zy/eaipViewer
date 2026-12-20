@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Cascader as MobileCascader, Button as MobileButton } from 'tdesign-mobile-vue'
+import { Cascader as MobileCascader, Button as MobileButton, Checkbox as MobileCheckbox } from 'tdesign-mobile-vue'
 import { useCatalog, sections, documentInfo } from '@/store/catalog.js'
 import { useSettingsStore } from '@/store/index.js'
 import { uiText } from '@/util/uiText.js'
@@ -17,8 +17,12 @@ const failed = computed(() => names.filter(name => catalog.status[name] === 'err
 const header = ref(null)
 // Reloading options in an open TDesign 1.17 Cascader with a value triggers
 // a synthetic leaf selection. Recreate it when a section finishes loading.
-const catalogKey = computed(() => names.map(name => catalog.status[name]).join('-'))
-const selected = computed(() => catalog.data[route.name]?.index.has(route.params.id) ? route.name + ':' + route.params.id : undefined)
+const catalogKey = ref(0)
+const selected = computed(() => {
+  const row = catalog.data[route.name]?.index.get(route.params.id)
+  if (row && (!catalog.cachedOnly || catalog.isCached(row))) return route.name + ':' + route.params.id
+  return undefined
+})
 
 watch(visible, open => {
   if (open) names.forEach(name => catalog.load(name))
@@ -112,11 +116,13 @@ function option(name, row) {
 }
 
 const options = computed(() => names.map(name => {
-  const rows = catalog.data[name]?.rows
+  const rows = catalog.visibleRows(name)
   const hint = catalog.status[name] === 'error' ? text.value.failed : rows ? text.value.empty : text.value.loading
   if (!rows?.length) return { value: name, label: name + ' · ' + hint, disabled: true }
   return { value: name, label: name, children: rows.map(row => option(name, row)) }
-}))
+}).filter(section => !catalog.cachedOnly || !section.disabled || catalog.status[section.value] !== 'ready'))
+
+watch(options, () => { catalogKey.value++ })
 
 function choose(_, path) {
   const file = path.at(-1)
@@ -139,6 +145,10 @@ function choose(_, path) {
   >
     <template #header>
       <span ref="header" class="file-cascader-marker" hidden />
+      <MobileCheckbox v-model="catalog.cachedOnly" borderless :block="false">
+        {{ text.cachedOnly }}
+      </MobileCheckbox>
+      <span v-if="!options.length">{{ text.empty }}</span>
       <MobileButton
         v-if="failed.length"
         variant="text"

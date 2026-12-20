@@ -1,7 +1,9 @@
-import { rowsFor } from '@/offline/library.js'
+import { current, rowsFor } from '@/offline/library.js'
+import { absolute } from '@/offline/storage.js'
+import { useSettingsStore } from './index.js'
 import { documentPath } from '@/offline/template.js'
 import { defineStore } from 'pinia'
-import { shallowReactive } from 'vue'
+import { ref, shallowReactive } from 'vue'
 import { listToTDesignTree } from '@/util/util.js'
 
 export const sections = {
@@ -28,6 +30,32 @@ export function documentInfo(row) {
 export const useCatalog = defineStore('catalog', () => {
   const data = shallowReactive({})
   const status = shallowReactive({})
+  const cachedOnly = ref(false)
+  const settings = useSettingsStore()
+
+  function isCached(row) {
+    const file = documentInfo(row)
+    const path = settings.currentLanguage === 'en' ? file?.enPath : file?.path
+    return !!(path && current.value?.files[absolute(path)]?.complete)
+  }
+
+  function cachedRows(rows) {
+    const result = []
+    for (const row of rows) {
+      const children = row.children?.length ? cachedRows(row.children) : []
+      if (isCached(row)) result.push(row.children?.length ? { ...row, children } : row)
+      else if (children.length) {
+        // Keep the path to cached descendants without making the parent document selectable.
+        result.push({ ...row, children, Document: null, htmlPath: null, pdfPath: null })
+      }
+    }
+    return result
+  }
+
+  function visibleRows(name) {
+    const rows = data[name]?.rows
+    return rows && cachedOnly.value ? cachedRows(rows) : rows
+  }
 
   let generation = 0
   function reset() {
@@ -56,5 +84,5 @@ export const useCatalog = defineStore('catalog', () => {
     }
   }
 
-  return { data, status, load, reset }
+  return { data, status, load, reset, cachedOnly, visibleRows, isCached }
 })

@@ -18,6 +18,9 @@
 	const pdfScrollArea = ref(null)
 	const currentScale = ref(1)
 	let reader
+	watch(() => layoutStore.resizing, resizing => {
+		reader?.setResizePaused(resizing)
+	}, { flush: 'post' })
 	const autoScale = () => reader?.fit()
 	const downloadPdf = async () => {
 		if (!reader) return
@@ -108,6 +111,7 @@
 				onScale: scale => { currentScale.value = scale },
 				onReady: () => { pdfLoading.value = false },
 			})
+			reader.setResizePaused(layoutStore.resizing)
 		} catch (error) {
 			onError(error)
 		}

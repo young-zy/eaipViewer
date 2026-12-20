@@ -44,28 +44,54 @@ const jumpToGithub = () => {
 	window.open('https://github.com/young-zy/eaipViewer');
 }
 
-const handlePointerMove = (e) => {
-	if (!layoutStore.resizing) return
-	layoutStore.setSidebarWidth(Math.max(100, Math.min(e.clientX, window.innerWidth - 200)))
+let drag = null
+let resizeFrame = null
+const clampWidth = width => Math.max(100, Math.min(width, window.innerWidth - 200))
+
+const restoreWidth = () => {
+	if (!drag) layoutStore.setSidebarWidth(clampWidth(layoutStore.preferredSidebarWidth))
+}
+restoreWidth()
+window.addEventListener('resize', restoreWidth)
+onBeforeUnmount(() => window.removeEventListener('resize', restoreWidth))
+
+const applyWidth = () => {
+	resizeFrame = null
+	const width = clampWidth(drag.width + (drag.x - drag.startX))
+	if (width !== layoutStore.sidebarWidth) layoutStore.setSidebarWidth(width)
 }
 
-const stopResizing = () => {
-	if (!layoutStore.resizing) return
+const handlePointerMove = (e) => {
+	if (e.pointerId !== drag.pointerId) return
+	drag.x = e.clientX
+	if (resizeFrame === null) resizeFrame = requestAnimationFrame(applyWidth)
+}
+
+const stopResizing = (e) => {
+	if (!drag || (e?.pointerId != null && e.pointerId !== drag.pointerId)) return
+	if (resizeFrame !== null) cancelAnimationFrame(resizeFrame)
+	if (e?.type === 'pointerup') drag.x = e.clientX
+	applyWidth()
+	if (e && drag.width !== layoutStore.sidebarWidth) layoutStore.saveSidebarWidth()
+	drag = null
 	layoutStore.setResizing(false)
 	document.documentElement.classList.remove('sidebar-resizing')
 	window.removeEventListener('pointermove', handlePointerMove)
 	window.removeEventListener('pointerup', stopResizing)
 	window.removeEventListener('pointercancel', stopResizing)
+	window.removeEventListener('blur', stopResizing)
 }
 
 const startResizing = (e) => {
-	if (e.button !== 0) return
+	if (e.button !== 0 || drag) return
 	e.preventDefault()
+	drag = { pointerId: e.pointerId, startX: e.clientX, x: e.clientX, width: layoutStore.sidebarWidth }
 	layoutStore.setResizing(true)
 	document.documentElement.classList.add('sidebar-resizing')
 	window.addEventListener('pointermove', handlePointerMove)
 	window.addEventListener('pointerup', stopResizing)
 	window.addEventListener('pointercancel', stopResizing)
+	window.addEventListener('blur', stopResizing)
 }
 
 onBeforeUnmount(stopResizing)
@@ -245,6 +271,7 @@ onBeforeUnmount(stopResizing)
 	}
 
 	.aside {
+		transition: none;
 		display: flex;
 		flex: 0 0 auto;
 		box-sizing: border-box;

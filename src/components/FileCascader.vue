@@ -56,7 +56,23 @@ watch([visible, header], ([open, marker], _, onCleanup) => {
     animations.forEach(animation => animation.cancel())
     animations.clear()
   }
+  // Each level has a checked radio. Center only the file in the last column,
+  // once per opening or remount, so later updates don't undo manual scrolling.
+  let positioned = false
+  function positionFile() {
+    if (positioned || !selected.value) return
+    const column = content.querySelector('.t-cascader__options:last-child')
+    const row = column?.querySelector('.t-radio__icon--checked')?.closest('.t-radio')
+    if (!row || !column.clientHeight) return
+    const bounds = column.getBoundingClientRect()
+    const item = row.getBoundingClientRect()
+    if (!bounds.height || !item.height) return
+    const scale = bounds.height / column.offsetHeight
+    column.scrollTop += (item.top + item.height / 2 - bounds.top - bounds.height / 2) / scale
+    positioned = true
+  }
   function refresh() {
+    positionFile()
     reset()
     content.querySelectorAll('.t-radio__title, .t-cascader__filter-result-item')
       .forEach(row => rows.observe(row))

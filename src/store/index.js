@@ -1,5 +1,23 @@
 import { defineStore } from 'pinia'
-import {ref, computed} from "vue";
+import {ref, computed, watch} from "vue";
+
+function storedPreference(key, fallback, validate) {
+	const value = ref(fallback)
+	try {
+		const saved = JSON.parse(localStorage.getItem(key))
+		if (validate(saved)) value.value = saved
+	} catch {
+		// Keep the default if storage is blocked or the saved value is invalid.
+	}
+	watch(value, next => {
+		try {
+			localStorage.setItem(key, JSON.stringify(next))
+		} catch {
+			// The preference still works in memory.
+		}
+	}, { flush: 'sync' })
+	return value
+}
 
 const validTheme = ['dark', 'light'];
 const validLanguage = ['en', 'cn'];
@@ -95,7 +113,13 @@ export const useContentStore = defineStore('contentStore', () => {
 
 
 export const useLayoutStore = defineStore('layout', () => {
-	const sidebarWidth = ref(223);
+	const preferredSidebarWidth = storedPreference('eaipViewer.sidebarWidth', 223,
+		width => Number.isFinite(width) && width >= 100)
+	const sidebarWidth = ref(preferredSidebarWidth.value)
+
+	function saveSidebarWidth() {
+		preferredSidebarWidth.value = sidebarWidth.value
+	}
 
 	const setSidebarWidth = (newWidth) => {
 		sidebarWidth.value = newWidth;
@@ -108,5 +132,5 @@ export const useLayoutStore = defineStore('layout', () => {
 	}
 
 
-	return {sidebarWidth, setSidebarWidth, resizing, setResizing};
+	return {sidebarWidth, preferredSidebarWidth, setSidebarWidth, saveSidebarWidth, resizing, setResizing};
 })

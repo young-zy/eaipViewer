@@ -27,9 +27,19 @@ export function openPdf({ container, url, mobile, signal, onScale, onReady, onEr
     lastWidth = width
   })
   eventBus.on('scalechanging', ({ scale }) => onScale(scale))
+  let ready = false
+  let paused = false
+  const setResizePaused = value => {
+    paused = !mobile && value
+    if (!ready || signal.aborted) return
+    // Observing again delivers the current size, including changes during the drag.
+    if (paused) resize.disconnect()
+    else resize.observe(container)
+  }
   eventBus.on('pagesinit', () => {
+    ready = true
     onReady()
-    resize.observe(container)
+    setResizePaused(paused)
   })
   eventBus.on('pagerendered', ({ error }) => {
     if (error) onError(error)
@@ -59,6 +69,7 @@ export function openPdf({ container, url, mobile, signal, onScale, onReady, onEr
 
   return {
     fit,
+    setResizePaused,
     setScale(scale) { viewer.currentScale = Math.max(0.1, Math.min(25, scale)) },
     async download() { return new Blob([await viewer.pdfDocument.getData()], { type: 'application/pdf' }) },
   }

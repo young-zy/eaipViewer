@@ -160,19 +160,20 @@ function choose(_, path) {
     @close="visible = false"
   >
     <template #header>
-      <span ref="header" class="file-cascader-marker" hidden />
-      <MobileCheckbox v-model="catalog.cachedOnly" borderless :block="false">
-        {{ text.cachedOnly }}
-      </MobileCheckbox>
-      <span v-if="!options.length">{{ text.empty }}</span>
-      <MobileButton
-        v-if="failed.length"
-        variant="text"
-        theme="primary"
-        @click="failed.forEach(name => catalog.load(name))"
-      >
-        {{ text.retry }} · {{ failed.join(', ') }}
-      </MobileButton>
+      <div ref="header" class="file-cascader-tools">
+        <MobileCheckbox v-model="catalog.cachedOnly" borderless :block="false">
+          {{ text.cachedOnly }}
+        </MobileCheckbox>
+        <span v-if="!options.length">{{ text.empty }}</span>
+        <MobileButton
+          v-if="failed.length"
+          variant="text"
+          theme="primary"
+          @click="failed.forEach(name => catalog.load(name))"
+        >
+          {{ text.retry }} · {{ failed.join(', ') }}
+        </MobileButton>
+      </div>
     </template>
   </MobileCascader>
 </template>
@@ -190,10 +191,17 @@ function choose(_, path) {
     --td-cascader-content-height: min(75dvh, var(--catalog-height, 100dvh) - 140px);
     padding-bottom: env(safe-area-inset-bottom);
   }
-  .t-cascader:has(.file-cascader-marker) * {
+  .file-cascader-tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding: 0 16px 12px;
+  }
+  .t-cascader:has(.file-cascader-tools) * {
     scrollbar-width: none;
   }
-  .t-cascader:has(.file-cascader-marker) *::-webkit-scrollbar {
+  .t-cascader:has(.file-cascader-tools) *::-webkit-scrollbar {
     display: none;
   }
   .t-cascader .t-radio__content { min-width: 0; }
